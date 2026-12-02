@@ -1,0 +1,264 @@
+import * as cheerio from 'cheerio';
+import { Aluno, Andamento, Avaliacoes, Dados, Disciplina, Frequencia, ItemTopico, Novidade, Periodo, Tarefa, Topico, Turma } from './types.js';
+
+const DIAS: Record<string, Turma['diaSemana']> = { '2': 'Seg', '3': 'Ter', '4': 'Qua', '5': 'Qui', '6': 'Sex', '7': 'Sáb' };
+const TURNOS: Record<string, string> = { M: 'manhã', T: 'tarde', N: 'noite' };
+const CORES = ['#0E7C86', '#17713D', '#12301F', '#8A5A00', '#4B3FA0', '#A23B72'];
+
+const limpa = (s: string) => s.replace(/\s+/g, ' ').trim();
+const pega = (txt: string, re: RegExp) => limpa(txt.match(re)?.[1] ?? '');
+const chave = (s: string) => limpa(s).toUpperCase();
+const slug = (s: string) => chave(s).normalize('NFD').replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+export const titulo = (s: string) =>
+  s.toLowerCase().replace(/(^|\s|–|-)(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
+    .replace(/\b(Da|De|Do|Das|Dos|E|Em|Ao|À|Às)\b/g, (m) => m.toLowerCase())
+    .replace(/\bIot\b/g, 'IoT').replace(/\b(Ii|Iii)\b/g, (m) => m.toUpperCase());
+
+/** "3N1234 7N12" -> { dias: "Ter e Sáb noite", diaSemana: "Ter" } */
+export function parseHorario(codigos: string[]) {
+  const partes: { dia: Turma['diaSemana']; turno: string }[] = [];
+  for (const c of codigos) {
+    const m = c.match(/^([2-7]+)([MTN])\d+$/);
+    if (!m) continue;
+    for (const d of m[1]) partes.push({ dia: DIAS[d], turno: TURNOS[m[2]] });
+  }
+  if (!partes.length) return { dias: '', diaSemana: 'Seg' as const };
+  return { dias: `${partes.map((p) => p.dia).join(' e ')} ${partes[0].turno}`, diaSemana: partes[0].dia };
+}
+
+const nota = (s: string) => { const v = limpa(s); return v === '--' ? '' : v; };
+
+/** Página "Relatório de Notas do Aluno(a)": uma table.tabelaRelatorio por semestre (a primeira é a atual). */
+export function parseNotas(html: string): Periodo[] {
+  const $ = cheerio.load(html);
+  const periodos: Periodo[] = [];
+  const semestres = limpa($('body').text()).match(/\b\d{4}\.[12]\b/g) ?? [];
+  const unicos = [...new Set(semestres)];
+  $('table.tabelaRelatorio').each((i, t) => {
+    const disciplinas: Disciplina[] = [];
+    $(t).find('tr').each((_, tr) => {
+      const c = $(tr).children('td');
+      if (c.length < 8) return;
+      disciplinas.push({
+        codigo: limpa($(c[0]).text()), nome: titulo(limpa($(c[1]).text())),
+        u1: nota($(c[2]).text()), u2: nota($(c[3]).text()), rec: nota($(c[4]).text()),
+        resultado: nota($(c[5]).text()), faltas: nota($(c[6]).text()), situacao: nota($(c[7]).text()),
+      });
+    });
+    periodos.push({ semestre: unicos[i] ?? `[período ${i + 1}]`, disciplinas });
+  });
+  return periodos;
+}
+
+export function parsePortal(html: string, historico: Periodo[] = []): Dados {
+  const $ = cheerio.load(html);
+  const texto = limpa($('body').text());
+
+  const aluno: Aluno = {
+    nome: titulo(pega(texto, /Meus Dados Pessoais\s+(.+?)\s+Organização Didática/i)) || '[nome não encontrado]',
+    matricula: pega(texto, /Matrícula:\s*(\d+)/i),
+    curso: titulo(pega(texto, /Curso:\s*(.+?)\s*(?:\/|Nível:)/i)),
+    campus: titulo(pega(texto, /(CAMPUS [A-ZÀ-Ú ]+?)\s*\(/i)),
+    nivel: titulo(pega(texto, /Nível:\s*(\S+)/i)),
+    status: titulo(pega(texto, /Status:\s*(\S+)/i)),
+    entrada: pega(texto, /Entrada:\s*([\d.]+)/i),
+    mc: pega(texto, /\bMC:\s*([\d.,]+)/).replace('.', ','),
+    ira: pega(texto, /\bIRA:\s*([\d.,]+)/).replace('.', ','),
+    semestre: pega(texto, /Semestre atual:\s*([\d.]+)/i),
+    integralizado: pega(texto, /(\d+)%\s*Integralizado/i),
+    chPendente: String(
+      ['Obrigatória', 'Optativa', 'Complementar'].reduce(
+        (soma, k) => soma + Number(pega(texto, new RegExp(`CH\\. ${k} Pendente\\s+(\\d+)`, 'i')) || 0), 0),
+    ),
+  };
+
+  // --- turmas: <tr> com <td class="descricao"> (nome em <a>), depois local e horário em <td class="info"> ---
+  const turmas: Turma[] = [];
+  const chaves = new Map<string, Turma>();
+  $('tr').each((_, tr) => {
+    const tds = $(tr).children('td').toArray();
+    const desc = tds.find((td) => $(td).hasClass('descricao'));
+    if (!desc) return;
+    const nomeTurma = limpa($(desc).find('a').first().text());
+    const i = tds.findIndex((td) => td !== desc && /\b[2-7]+[MTN]\d+\b/.test($(td).text()));
+    if (!nomeTurma || i < 1) return;
+    const horarioTxt = limpa($(tds[i]).text());
+    const codigos = horarioTxt.match(/\b[2-7]+[MTN]\d+\b/g)!;
+    const periodo = horarioTxt.match(/\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)/);
+    const { dias, diaSemana } = parseHorario(codigos);
+    const t: Turma = {
+      id: slug(nomeTurma), nome: titulo(nomeTurma), codigo: codigos.join(' · '), dias, diaSemana,
+      local: limpa($(tds[i - 1]).text()), periodo: periodo ? `${periodo[1]} – ${periodo[2]}` : '',
+      cor: CORES[turmas.length % CORES.length],
+    };
+    turmas.push(t);
+    chaves.set(chave(nomeTurma), t);
+  });
+
+  // --- avisos: div.rotator, uma <table> por aviso (linha 1: "data - TURMA (semestre)"; linha 2: texto) ---
+  $('div.rotator table').each((_, tb) => {
+    const linhas = $(tb).find('tr');
+    const cab = limpa($(linhas[0]).text()).match(/^(\d{2}\/\d{2})\/\d{4}\s*-\s*(.+?)\s*\(\d{4}\.\d\)$/);
+    const msg = limpa($(linhas[1]).text());
+    const t = cab && chaves.get(chave(cab[2]));
+    if (cab && t && msg && !t.aviso) t.aviso = { data: cab[1], texto: msg };
+  });
+
+  // --- notas do semestre atual, coladas nas turmas ---
+  const atual = historico[0]?.disciplinas ?? [];
+  for (const d of atual) {
+    const t = chaves.get(chave(d.nome)) ?? turmas.find((x) => chave(x.nome) === chave(d.nome));
+    if (t) t.notas = { u1: d.u1, u2: d.u2, rec: d.rec, resultado: d.resultado, faltas: d.faltas, situacao: d.situacao };
+  }
+
+  // --- minhas atividades: #avaliacao-portal; linhas de 3 células [ícone, data, atividade] ---
+  const tarefas: Tarefa[] = [];
+  const linhas = $('#avaliacao-portal tr').length ? $('#avaliacao-portal tr') : $('tr');
+  linhas.each((_, tr) => {
+    const tds = $(tr).children('td');
+    if (tds.length < 2) return;
+    const m = limpa($(tds[tds.length - 2]).text()).match(/^(\d{2}\/\d{2})\/\d{4}(?:\s+(\d{2}:\d{2}))?(?:\s*\(.*\))?$/);
+    if (!m) return;
+    const bloco = $(tds[tds.length - 1]);
+    const full = limpa(bloco.text());
+    const rotulo = limpa(bloco.find('strong').first().text()); // "Tarefa:" / "Avaliação:"
+    let turmaNome = '', tipo = '', nome = '';
+    if (rotulo && full.includes(rotulo)) {
+      const i = full.indexOf(rotulo);
+      turmaNome = limpa(full.slice(0, i));
+      tipo = rotulo.replace(/:$/, '');
+      nome = limpa(full.slice(i + rotulo.length));
+    } else {
+      const d = full.match(/^(.+?)\s+([A-Za-zÀ-ú]+):\s*(.+)$/);
+      if (!d) return;
+      [, turmaNome, tipo, nome] = d;
+    }
+    if (!turmaNome || !nome) return;
+    const t = chaves.get(chave(turmaNome));
+    tarefas.push({
+      id: `a${tarefas.length + 1}`, turmaId: t?.id ?? '', turma: titulo(turmaNome),
+      tipo, nome, prazo: m[2] ? `${m[1]} ${m[2]}` : m[1],
+    });
+  });
+
+  return { aluno, turmas, tarefas, historico };
+}
+
+/** "Mapa de Frequências" da turma virtual. */
+export function parseFrequencia(html: string): Frequencia | null {
+  const $ = cheerio.load(html);
+  const texto = limpa($('body').text());
+  const dias: Frequencia['dias'] = [];
+  $('tr').each((_, tr) => {
+    const tds = $(tr).children('td');
+    if (tds.length !== 2) return;
+    const d = limpa($(tds[0]).text());
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(d)) return;
+    const situacao = limpa($(tds[1]).text());
+    dias.push({ data: d.slice(0, 5), situacao, faltas: Number(situacao.match(/(\d+)\s*Falta/i)?.[1] ?? 0) });
+  });
+  const f: Frequencia = {
+    presencas: pega(texto, /Presenças Registradas:\s*(\d+)/i),
+    aulasRegistradas: pega(texto, /Número de Aulas com Registro de Frequência:\s*(\d+)/i),
+    pctRegistradas: pega(texto, /Aulas com Registro de Frequência:\s*([\d.,]+)%/i),
+    aulasCH: pega(texto, /definidas pela CH do Componente:\s*(\d+)/i),
+    pctCH: pega(texto, /em relação a CH:\s*([\d.,]+)%/i),
+    dias,
+  };
+  return dias.length || f.aulasCH ? f : null;
+}
+
+/** "Ver Notas" da turma: colunas AV1 AV2 AV3 Nota | Reposição | Resultado | Faltas | Sit. */
+export function parseNotasTurma(html: string): Avaliacoes | null {
+  const $ = cheerio.load(html);
+  let out: Avaliacoes | null = null;
+  $('tr').each((_, tr) => {
+    const tds = $(tr).children('td');
+    if (out || tds.length < 10 || !/^\d{8,}$/.test(limpa($(tds[0]).text()))) return;
+    const v = (i: number) => nota($(tds[i]).text());
+    out = { av1: v(2), av2: v(3), av3: v(4), nota: v(5), reposicao: v(6) };
+  });
+  return out;
+}
+
+/** Barra lateral da turma virtual: "Aulas (Ministradas/Total): 76 / 72 106%". */
+export function parseAndamento(html: string): Andamento | null {
+  const texto = limpa(cheerio.load(html)('body').text());
+  const m = texto.match(/Aulas \(Ministradas\/Total\):\s*(\d+)\s*\/\s*(\d+)\s*(\d+)%/i);
+  return m ? { ministradas: m[1], total: m[2], pct: m[3] } : null;
+}
+
+const CAB_TOPICO = /^(?:\d+\.\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
+
+function tipoItem(titulo: string, href: string): ItemTopico['tipo'] {
+  if (/\(Link Externo\)/i.test(titulo) || /^https?:\/\//i.test(href)) return /v[ií]deo/i.test(titulo) ? 'video' : 'link';
+  if (/v[ií]deo/i.test(titulo)) return 'video';
+  if (/\.(pdf|docx?|pptx?|xlsx?|odt|ods|odp|zip|rar|7z|txt|csv|mp4|mov|webm|m4v|png|jpe?g|gif|webp)$/i.test(titulo)) return 'arquivo';
+  return 'outro';
+}
+
+/**
+ * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)") e os
+ * materiais postados dentro de cada um. Não depende de classes CSS: acha os cabeçalhos pelo texto e
+ * agrupa os links que vêm depois de cada um, em ordem de documento.
+ */
+export function parseConteudoTurma(html: string): Topico[] {
+  const $ = cheerio.load(html);
+  const todos = $('*').toArray();
+  const ehCab = (el: (typeof todos)[number]) => CAB_TOPICO.test(limpa($(el).text()));
+  const cabs = todos.filter((el) => ehCab(el) && !$(el).children().toArray().some(ehCab) && !$(el).closest('a').length);
+  if (!cabs.length) return [];
+  const topicos: Topico[] = [];
+  const ordem = new Map(todos.map((el, i) => [el, i]));
+  const indices = cabs.map((c) => ordem.get(c)!);
+  const links = $('a').toArray().filter((a) => !$(a).closest('.itemMenu, #menu, #menuLateral').length && !$(a).find('.itemMenu').length);
+  cabs.forEach((c, k) => {
+    const m = limpa($(c).text()).match(CAB_TOPICO)!;
+    const ini = indices[k], fim = indices[k + 1] ?? Infinity;
+    const itens: ItemTopico[] = [];
+    for (const a of links) {
+      const pos = ordem.get(a)!;
+      if (pos <= ini || pos >= fim) continue;
+      const bruto = limpa($(a).text());
+      if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) continue; // ignora o rodapé (versão do SIGAA)
+      const href = $(a).attr('href') ?? '';
+      itens.push({
+        titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
+        tipo: tipoItem(bruto, href),
+        ...(/^https?:\/\//i.test(href) && !/sig\.ifc\.edu\.br/i.test(href) ? { url: href } : {}),
+        ...(tipoItem(bruto, href) === 'arquivo' && idArquivo($(a).attr('onclick') ?? '') ? { arquivo: idArquivo($(a).attr('onclick') ?? '') } : {}),
+      });
+    }
+    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], itens });
+  });
+  return topicos;
+}
+
+/** Id do arquivo num link da lista de materiais: jsfcljs(formAva, {..., 'id':'HEX'}). */
+export function idArquivo(onclick: string): string | undefined {
+  if (!/formAva/.test(onclick) || !/listaMateriais/.test(onclick)) return undefined;
+  return onclick.match(/'id'\s*:\s*'([A-Za-z0-9]{8,64})'/)?.[1];
+}
+
+/** Página "Participantes": tabela.participantes logo depois da legenda "Docentes (N)", nome em strong > a. */
+export function parseProfessores(html: string): string[] {
+  const $ = cheerio.load(html);
+  const leg = $('legend').filter((_, e) => /^(docentes?|professor(es)?)\s*(\(\d+\))?$/i.test(limpa($(e).text()))).first();
+  if (!leg.length) return [];
+  const nomes: string[] = [];
+  let tab = leg.closest('fieldset').nextAll('table').first();
+  if (!tab.length) tab = leg.closest('fieldset').find('table').first();
+  tab.find('strong a, strong').each((_, e) => {
+    const t = limpa($(e).text());
+    if (t && !nomes.includes(t) && !$(e).find('a').length) nomes.push(t);
+  });
+  return nomes;
+}
+
+/** Barra lateral "Atividades": "28/10 Novo conteúdo adicionado", "14/10 Novo Tópico de Aula: ...". */
+export function parseNovidades(html: string): Novidade[] {
+  const texto = limpa(cheerio.load(html)('body').text());
+  const bloco = texto.match(/\bAtividades\s+(\d{2}\/\d{2}\s.+?)\s+Avaliações\b/)?.[1] ?? '';
+  return bloco.split(/(?=\b\d{2}\/\d{2}\s)/).map((x) => limpa(x)).filter(Boolean)
+    .map((x) => ({ data: x.slice(0, 5), texto: x.slice(6) })).filter((x) => x.texto);
+}

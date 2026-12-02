@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B7F46"/>
+      <stop offset="1" stop-color="#0F2A1B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#g)"/>
+  <!-- livro aberto: duas páginas curvas -->
+  <path d="M500 392C430 344 340 336 270 358V650C340 628 430 636 500 686Z" fill="#FFFFFF"/>
+  <path d="M524 392C594 344 684 336 754 358V650C684 628 594 636 524 686Z" fill="#BFE3CB"/>
+  <!-- ponto de destaque -->
+  <circle cx="512" cy="272" r="36" fill="#FFFFFF"/>
+</svg>

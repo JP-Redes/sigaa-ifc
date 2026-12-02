@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, idArquivo } from './parse.js';
+
+// Turmas e avisos seguem o HTML real do portal (trecho verificado); as atividades seguem o HTML real (#avaliacao-portal).
+const portal = `<body>Semestre atual: 2026.2
+<a>Meus Dados Pessoais</a> MARIA SOUZA LIMA <a>Organização Didática dos Cursos</a>
+Matrícula: 2024000001 Curso: REDES DE COMPUTADORES/CAMAV/SOMB - SOMBRIO - TECNOLOGIA - N Nível: GRADUAÇÃO Status: ATIVO Entrada: 2025.1
+MC: 7.5000 IRA: 7.5000 CH. Obrigatória Pendente 960 CH. Optativa Pendente 120 CH. Complementar Pendente 0 51% Integralizado
+<div class="rotator">
+<table><tr><td>30/11/2026 - <a href="#">CABEAMENTO ESTRUTURADO (2026.2)</a></td></tr><tr><td>Nova tarefa: Envio do trabalho Final</td></tr></table>
+<table><tr><td>06/11/2026 - <a href="#">DESENVOLVIMENTO WEB I (2026.2)</a></td></tr><tr><td>Novo Tópico de Aula: Não Haverá Aula</td></tr></table>
+</div>
+<table>
+<tr class=""><td class="descricao"><form><a href="#">CABEAMENTO ESTRUTURADO</a></form></td><td class="info">Laborat&#243;rio 35</td><td class="info"><center>3N1234 7N12 (03/08/2026 - 18/12/2026)</center></td><td> </td></tr>
+<tr><td colspan="5" style="display: none;"></td></tr>
+<tr class=""><td class="descricao"><form><a href="#">DESENVOLVIMENTO WEB I</a></form></td><td class="info">Laborat&#243;rio 35</td><td class="info"><center>6N1234 (03/08/2026 - 18/12/2026)</center></td><td> </td></tr>
+<tr class=""><td class="descricao"><form><a href="#">FUNDAMENTOS DA INTERNET DAS COISAS - IOT</a></form></td><td class="info">Laborat&#243;rio 35</td><td class="info"><center>2N1234 (03/08/2026 - 18/12/2026)</center></td><td> </td></tr>
+</table>
+<div id="avaliacao-portal"><table><tbody>
+<tr><td colspan="5">2026.2</td></tr>
+<tr class="odd"><td style="text-align:center;"> </td><td><font color="gray">
+ 30/11/2026
+ 23:59
+</font></td><td><small><font color="gray">
+ FUNDAMENTOS DA INTERNET DAS COISAS - IOT<br>
+ <strong>Tarefa:</strong>
+ <a href="#">Enviar Arquivo</a></font></small></td></tr>
+<tr class="even"><td> </td><td><font color="gray">01/12/2026</font></td><td><small>CABEAMENTO ESTRUTURADO<br><strong>Avaliação:</strong> <a href="#">Apresentação - Trabalho Final</a></small></td></tr>
+<tr class="odd"><td> </td><td>03/12/2026 (1 dia)</td><td><small>DESENVOLVIMENTO WEB I<br><strong>Avaliação:</strong> Avaliação 02</small></td></tr>
+</tbody></table></div></body>`;
+
+const notas = `<body>2026.2<table class="tabelaRelatorio">
+<tr><th>Código</th></tr>
+<tr><td>RCC1721</td><td>CABEAMENTO ESTRUTURADO</td><td>9,1</td><td></td><td></td><td>--</td><td>0</td><td>--</td></tr>
+<tr><td>RCC1718</td><td>DESENVOLVIMENTO WEB I</td><td></td><td></td><td></td><td>--</td><td>0</td><td>--</td></tr></table>
+2026.1<table class="tabelaRelatorio">
+<tr><td>RCC1712</td><td>ADMINISTRAÇÃO DE SISTEMAS OPERACIONAIS</td><td>9,2</td><td>9,2</td><td></td><td>9,2</td><td>8</td><td>APROVADO</td></tr></table></body>`;
+
+test('horário SIGAA', () => {
+  assert.deepEqual(parseHorario(['3N1234', '7N12']), { dias: 'Ter e Sáb noite', diaSemana: 'Ter' });
+  assert.equal(parseHorario(['4N1234']).dias, 'Qua noite');
+});
+
+test('notas por semestre', () => {
+  const h = parseNotas(notas);
+  assert.equal(h.length, 2);
+  assert.equal(h[0].semestre, '2026.2');
+  assert.equal(h[0].disciplinas[0].u1, '9,1');
+  assert.equal(h[0].disciplinas[0].resultado, '');
+  assert.equal(h[1].disciplinas[0].situacao, 'APROVADO');
+});
+
+test('portal: aluno, turmas, avisos, atividades e notas coladas', () => {
+  const d = parsePortal(portal, parseNotas(notas));
+  assert.equal(d.aluno.nome, 'Maria Souza Lima');
+  assert.equal(d.aluno.matricula, '2024000001');
+  assert.equal(d.aluno.curso, 'Redes de Computadores');
+  assert.equal(d.aluno.integralizado, '51');
+  assert.equal(d.aluno.chPendente, '1080');
+  assert.equal(d.turmas.length, 3);
+  assert.equal(d.turmas[2].nome, 'Fundamentos da Internet das Coisas - IoT');
+  assert.equal(d.turmas[0].aviso?.texto, 'Nova tarefa: Envio do trabalho Final');
+  assert.equal(d.turmas[1].aviso?.texto, 'Novo Tópico de Aula: Não Haverá Aula');
+  assert.equal(d.turmas[0].local, 'Laboratório 35');
+  assert.equal(d.turmas[0].dias, 'Ter e Sáb noite');
+  assert.equal(d.turmas[0].notas?.u1, '9,1');
+  assert.deepEqual(d.tarefas.map((t) => [t.tipo, t.prazo]), [['Tarefa', '30/11 23:59'], ['Avaliação', '01/12'], ['Avaliação', '03/12']]);
+});
+
+test('frequência da turma virtual (texto real do portal)', () => {
+  const html = `<body>Aulas (Ministradas/Total): 76 / 72 <div>106%</div>
+  <table><tr><td>Data</td><td>Situação</td></tr>
+  <tr><td>21/10/2026</td><td>Presente</td></tr><tr><td>28/10/2026</td><td>4 Falta(s)</td></tr></table>
+  Presenças Registradas: 72 Número de Aulas com Registro de Frequência: 76
+  Porcentagem de Frequência em relação as Aulas com Registro de Frequência: 100%
+  Número de Aulas definidas pela CH do Componente: 72 Porcentagem de Frequência em relação a CH: 100%</body>`;
+  const f = parseFrequencia(html)!;
+  assert.equal(f.presencas, '72');
+  assert.equal(f.aulasRegistradas, '76');
+  assert.equal(f.pctCH, '100');
+  assert.deepEqual(f.dias.map((d) => [d.data, d.faltas]), [['21/10', 0], ['28/10', 4]]);
+  assert.deepEqual(parseAndamento(html), { ministradas: '76', total: '72', pct: '106' });
+});
+
+test('notas por avaliação da turma', () => {
+  const html = `<table><tr><th>Matrícula</th></tr><tr><td>2024000001</td><td>ALUNO</td><td>10,0</td><td>9,0</td><td></td><td></td><td></td><td></td><td>4</td><td>--</td></tr></table>`;
+  assert.deepEqual(parseNotasTurma(html), { av1: '10,0', av2: '9,0', av3: '', nota: '', reposicao: '' });
+});
+
+// Estrutura das tags é uma suposição; o texto (títulos, datas, nomes de arquivo) é o do portal real.
+test('tópicos de aula e novidades da turma', () => {
+  const html = `<body><div id="menu"><a><div class="itemMenu">Frequência</div></a></div>
+  <div>Atividades 28/10 Novo conteúdo adicionado 14/10 Novo Tópico de Aula: Viagem Técnica 05/08 Novo Tópico de Aula: 1. Introdução Avaliações 09/09 19:00 1ª Avaliação</div>
+  <div id="conteudo">
+   <div class="topico"><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3><div><a href="#">Aula_01_Introducao.pdf</a></div></div>
+   <div class="topico"><h3>3. DHCP (19/08/2026 - 19/08/2026)</h3>
+     <div><a href="#">Aula_3_DHCP_2026.pdf</a></div>
+     <div><a href="https://exemplo.org/video">Video de Apoio (Link Externo)</a></div></div>
+   <div class="topico"><h3>6. Avaliação 1 - AV1 (09/09/2026 - 09/09/2026)</h3></div>
+  </div></body>`;
+  const t = parseConteudoTurma(html);
+  assert.equal(t.length, 3);
+  assert.deepEqual([t[0].titulo, t[0].inicio], ['Introdução', '05/08']);
+  assert.deepEqual(t[1].itens.map((i) => [i.titulo, i.tipo]), [['Aula_3_DHCP_2026.pdf', 'arquivo'], ['Video de Apoio', 'video']]);
+  assert.equal(t[1].itens[1].url, 'https://exemplo.org/video');
+  assert.equal(t[2].itens.length, 0);
+  const n = parseNovidades(html);
+  assert.deepEqual(n.map((x) => x.data), ['28/10', '14/10', '05/08']);
+});
+
+test('id do arquivo vem do link jsfcljs da lista de materiais (HTML real)', () => {
+  const oc = "if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAva'),{'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386':'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386','id':'C237324C4A249C5B8CA1'},'_blank');}return false";
+  assert.equal(idArquivo(oc), 'C237324C4A249C5B8CA1');
+  assert.equal(idArquivo("jsfcljs(document.getElementById('menu'),{'a':'b'},'')"), undefined);
+  const html = `<body><div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3><span><a href="#" onclick="${oc}">Aula 1.1 - Intro.pdf</a></span></div></body>`;
+  assert.equal(parseConteudoTurma(html)[0].itens[0].arquivo, 'C237324C4A249C5B8CA1');
+});
+
+test('professores: legenda "Docentes (N)" + table.participantes (HTML real)', () => {
+  const html = `<body><fieldset><legend> Docentes (1)</legend></fieldset><table class="participantes"><tbody><tr><td><img></td><td><strong><a href="#/x" title="Acesse a página pública deste docente">PROFESSOR EXEMPLO DA SILVA</a></strong><br>Departamento: <em>CAMPUS SOMBRIO</em></td></tr></tbody></table><br>
+  <fieldset><legend>Discentes (7)</legend></fieldset><table class="participantes"><tr><td><strong><a>ALUNO UM</a></strong></td></tr></table></body>`;
+  assert.deepEqual(parseProfessores(html), ['PROFESSOR EXEMPLO DA SILVA']);
+});
