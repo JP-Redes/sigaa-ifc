@@ -1,0 +1,18 @@
+# dependências e builds
+node_modules/
+dist/
+.expo/
+*.apk
+*.aab
+# segredos e dados pessoais: nunca versionar
+.env
+.env.*
+!.env.example
+portal.html
+notas.html
+*.har
+*.pem
+*.key
+# sistema
+.DS_Store
+Thumbs.db

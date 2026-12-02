@@ -1,0 +1,29 @@
+services:
+  sigaa-api:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SIGAA_BASE: https://sig.ifc.edu.br
+      PORT: "3000"
+      # Opcional: lista de usuários do SIGAA liberados (separados por vírgula). Vazio = qualquer aluno.
+      ALLOWED_USERS: ${ALLOWED_USERS:-}
+      MAX_SESSOES: ${MAX_SESSOES:-300}
+    # Sem "ports": a API só é alcançável pelo nginx, dentro da rede Docker.
+    read_only: true
+    tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    networks: [internal]
+
+# Mesma rede Docker do seu nginx (confira com: docker network ls)
+networks:
+  internal:
+    external: true

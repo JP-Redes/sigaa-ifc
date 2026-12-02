@@ -1,0 +1,107 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Card, Stat } from '../components/ui';
+import { Dados } from '../data/types';
+import { colors, fonts, themed } from '../theme';
+
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const NOMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () => void }) {
+  const hoje = new Date();
+  const dia = DIAS[hoje.getDay()];
+  const turmaHoje = dados.turmas.find((t) => t.diaSemana === dia);
+  const aviso = dados.turmas.find((t) => t.aviso);
+  const primeiro = dados.aluno.nome.split(' ').slice(0, 2).join(' ');
+
+  return (
+    <View style={{ gap: 20 }}>
+      <View style={s.head}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.date}>{NOMES[hoje.getDay()]}, {hoje.getDate()} de {MESES[hoje.getMonth()]}</Text>
+          <Text style={s.hello}>Olá, {primeiro}</Text>
+        </View>
+        <View style={s.avatar}><Text style={s.avatarText}>{primeiro.split(' ').map((p) => p[0]).join('')}</Text></View>
+      </View>
+
+      {turmaHoje ? (
+        <Pressable onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
+          <View style={s.heroTop}>
+            <Text style={s.heroKicker}>HOJE À NOITE</Text>
+            <Text style={s.heroChip}>{turmaHoje.local}</Text>
+          </View>
+          <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
+          <Text style={s.heroSub}>Código {turmaHoje.codigo}</Text>
+        </Pressable>
+      ) : (
+        <Card><Text style={s.none}>Sem aula hoje.</Text></Card>
+      )}
+
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Stat label="Média de conclusão" value={dados.aluno.mc.slice(0, 4)} />
+        <Stat label="Semestre" value={dados.aluno.semestre} />
+      </View>
+
+      <View style={{ gap: 10 }}>
+        <Text style={s.section}>Sua semana</Text>
+        {dados.turmas.map((t) => {
+          const hojeAtiva = t.diaSemana === dia;
+          return (
+            <Pressable key={t.id} onPress={() => abrirTurma(t.id)} accessibilityRole="button"
+              style={[s.week, hojeAtiva && { backgroundColor: colors.accent }]}>
+              <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{t.diaSemana}</Text>
+              <Text style={[s.weekName, hojeAtiva && { color: '#fff' }]}>{t.nome}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {dados.tarefas.length > 0 && (
+        <View style={{ gap: 10 }}>
+          <View style={s.rowHead}>
+            <Text style={s.section}>Próximas atividades</Text>
+            <Pressable onPress={verTarefas} accessibilityRole="button" style={s.ver}><Text style={s.verText}>Ver todas</Text></Pressable>
+          </View>
+          {dados.tarefas.slice(0, 3).map((t) => (
+            <Card key={t.id}>
+              <Text style={s.avisoMeta}>{t.tipo} · {t.prazo} · {t.turma}</Text>
+              <Text style={s.avisoText}>{t.nome}</Text>
+            </Card>
+          ))}
+        </View>
+      )}
+
+      {aviso?.aviso && (
+        <Card>
+          <Text style={s.avisoMeta}>Último aviso · {aviso.nome} · {aviso.aviso.data}</Text>
+          <Text style={s.avisoText}>{aviso.aviso.texto}</Text>
+        </Card>
+      )}
+    </View>
+  );
+}
+
+const s = themed(() => ({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  date: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
+  hello: { fontFamily: fonts.display, fontSize: 26, color: colors.ink, marginTop: 2 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: fonts.bold, color: '#fff' },
+  hero: { backgroundColor: colors.deep, borderRadius: 24, padding: 20, gap: 12 },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  heroKicker: { fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1, color: colors.onDeepMuted },
+  heroChip: { fontFamily: fonts.body, fontSize: 12, color: '#fff', backgroundColor: '#1F4D32', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' },
+  heroTitle: { fontFamily: fonts.display, fontSize: 24, color: '#fff', lineHeight: 28 },
+  heroSub: { fontFamily: fonts.body, fontSize: 13, color: colors.onDeepMuted },
+  none: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
+  section: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
+  week: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.card, borderRadius: 18, paddingHorizontal: 14, minHeight: 56 },
+  weekDay: { width: 44, fontFamily: fonts.bold, fontSize: 13, color: colors.accent },
+  weekName: { flex: 1, fontFamily: fonts.semi, fontSize: 14, color: colors.ink, paddingVertical: 12 },
+  rowHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  ver: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  verText: { fontFamily: fonts.semi, fontSize: 14, color: colors.accent },
+  avisoMeta: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
+  avisoText: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
+}));

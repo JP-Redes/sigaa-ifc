@@ -1,0 +1,3 @@
+Este repositório traz um logo-ifc.png provisório (retângulo verde).
+Para usar a logo oficial do IFC, substitua este arquivo (PNG, fundo transparente, de preferência horizontal),
+mantendo o mesmo nome. Para não versionar a sua cópia por engano: git update-index --skip-worktree app/src/assets/logo-ifc.png
