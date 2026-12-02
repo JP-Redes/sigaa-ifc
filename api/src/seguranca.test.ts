@@ -2,6 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import sharp from 'sharp';
 import { Sessoes, Tentativas, usuarioPermitido, validarCredenciais } from './seguranca.js';
 
 test('credenciais: só strings no formato esperado', () => {
@@ -55,12 +56,15 @@ test('sessões: limite total, limite por usuário, formato do token e vida máxi
 });
 
 // ---- API de ponta a ponta contra um SIGAA falso (sem rede externa) ----
-let fake: http.Server; let app: Awaited<ReturnType<typeof import('./app.js').criarApp>>;
+let fake: http.Server; let png: Buffer; let app: Awaited<ReturnType<typeof import('./app.js').criarApp>>;
 before(async () => {
+  // "foto" grande, como as do SIGAA (ruído não comprime bem)
+  png = await sharp({ create: { width: 900, height: 900, channels: 3, background: 0, noise: { type: 'gaussian', mean: 128, sigma: 60 } } }).png().toBuffer();
   fake = http.createServer((req, res) => {
     let corpo = '';
     req.on('data', (c) => { corpo += c; });
     req.on('end', () => {
+      if (req.url?.startsWith('/shared/verFoto')) { res.setHeader('content-type', 'image/png'); res.end(png); return; }
       res.setHeader('content-type', 'text/html; charset=utf-8');
       if (req.url?.startsWith('/sigaa/logar.do')) {
         res.end(new URLSearchParams(corpo).get('user.senha') === 'certa' ? '<a>Sair</a> portais' : 'Usuário e/ou senha inválidos');
@@ -134,4 +138,31 @@ test('API: id de arquivo e turma são validados', async () => {
   const h = { authorization: `Bearer ${token}` };
   assert.equal((await app.inject({ method: 'GET', url: '/arquivo?id=../../etc/passwd&turma=x', headers: h })).statusCode, 400);
   assert.equal((await app.inject({ method: 'GET', url: '/arquivo', headers: h })).statusCode, 400);
+});
+
+test('API: /turma e /foto exigem sessão e validam os parâmetros', async () => {
+  assert.equal((await app.inject({ method: 'GET', url: '/turma?id=x' })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'GET', url: '/foto?id=1&key=abcdefgh' })).statusCode, 401);
+  const { token } = (await login('quem.consulta', 'certa', '6.6.6.6')).json();
+  const h = { authorization: `Bearer ${token}` };
+  for (const url of ['/turma', '/turma?id=../x', '/turma?id=ok&secoes=nada', '/turma?id=ok&secoes=plano,plano,x',
+    '/foto', '/foto?id=abc&key=abcdefgh', '/foto?id=123&key=../../x', '/foto?id=123&key=curta']) {
+    assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
+  }
+});
+
+test('API: /foto devolve miniatura leve, em cache e com cabeçalho de cache do aparelho', async () => {
+  const { token } = (await login('quem.ve.foto', 'certa', '7.7.7.7')).json();
+  const h = { authorization: `Bearer ${token}` };
+  const url = '/foto?id=1234567&key=0123456789abcdef0123456789abcdef';
+  const r = await app.inject({ method: 'GET', url, headers: h });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.headers['content-type'], 'image/jpeg');
+  assert.match(String(r.headers['cache-control']), /private, max-age=\d+/);
+  const meta = await sharp(r.rawPayload).metadata();
+  assert.deepEqual([meta.width, meta.height], [160, 160]);
+  assert.ok(r.rawPayload.length < png.length / 5, `miniatura ${r.rawPayload.length} bytes vs original ${png.length}`);
+  const de2 = await app.inject({ method: 'GET', url, headers: h });
+  assert.equal(de2.statusCode, 200);
+  assert.deepEqual(de2.rawPayload, r.rawPayload);
 });

@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { parseFoto } from './parse-turma.js';
 import { Aluno, Andamento, Avaliacoes, Dados, Disciplina, Frequencia, ItemTopico, Novidade, Periodo, Tarefa, Topico, Turma } from './types.js';
 
 const DIAS: Record<string, Turma['diaSemana']> = { '2': 'Seg', '3': 'Ter', '4': 'Qua', '5': 'Qui', '6': 'Sex', '7': 'Sáb' };
@@ -141,6 +142,7 @@ export function parsePortal(html: string, historico: Periodo[] = []): Dados {
     });
   });
 
+  aluno.foto = parseFoto($('img[src*="verFoto"]').first().attr('src'));
   return { aluno, turmas, tarefas, historico };
 }
 

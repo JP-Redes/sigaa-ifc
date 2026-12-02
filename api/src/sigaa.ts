@@ -139,4 +139,9 @@ export class SigaaClient {
     if (!onclick) throw new SigaaError(`Item de menu não encontrado: ${rotulo}`);
     return this.submeterJsf(avaHtml, onclick, '/sigaa/ava/index.jsf');
   }
+
+  /** Foto de perfil (/shared/verFoto). Quem chama valida id e key; o SIGAA exige a sessão. */
+  async foto(id: string, key: string): Promise<Response> {
+    return this.req(`/shared/verFoto?idFoto=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`);
+  }
 }

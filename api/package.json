@@ -2,20 +2,23 @@
   "name": "sigaa-api",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/parse.test.ts src/seguranca.test.ts",
+    "test": "tsx --test src/parse.test.ts src/parse-turma.test.ts src/seguranca.test.ts",
     "debug:html": "tsx src/debug.ts"
   },
   "dependencies": {
+    "@fastify/rate-limit": "^10.0.0",
     "cheerio": "^1.0.0",
     "fastify": "^5.0.0",
-    "@fastify/rate-limit": "^10.0.0"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
