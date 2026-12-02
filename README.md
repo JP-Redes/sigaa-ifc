@@ -3,17 +3,25 @@
 # SIGAA IFC
 
 [![CI](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml/badge.svg)](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml)
-[![APK](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/android-apk.yml/badge.svg)](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/android-apk.yml)
 ![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo)
-![Node](https://img.shields.io/badge/Node-22+-339933?logo=node.js&logoColor=white)
+![Vibe coded](https://img.shields.io/badge/feito%20com-vibe%20coding-8A2BE2)
 
-Aplicativo nativo (Expo / React Native) que redesenha o SIGAA do IFC, com uma API própria (Fastify) que faz o login no SIGAA e devolve JSON. Projeto de estudo, **não oficial**.
+Um app de celular que redesenha o SIGAA do IFC: mais limpo, rápido e pensado para o dia a dia do aluno.
+
+Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Claude](https://claude.ai), do design à API. Nasceu como estudo e curiosidade, **sem vínculo oficial com o IFC**.
+
+## O que tem
+
+- **Início:** aula de hoje, semana, próximas atividades e média
+- **Turmas:** professor, notas, frequência e postagens, com **Abrir** e **Baixar** para os materiais
+- **Notas e frequência:** faltas por dia e limite de 25%
+- **Perfil:** progresso do curso, MC/IRA e **tema escuro**
 
 ## Telas
 
-> Imagens geradas com **dados fictícios** (modo demonstração do app).
+> Imagens com **dados fictícios** (modo demonstração).
 
-| Login | Início | Turma + arquivos | Notas |
+| Login | Início | Turma | Notas |
 |:--:|:--:|:--:|:--:|
 | <img src="docs/img/login.png" width="180"> | <img src="docs/img/inicio.png" width="180"> | <img src="docs/img/arquivos.png" width="180"> | <img src="docs/img/notas.png" width="180"> |
 
@@ -21,47 +29,18 @@ Aplicativo nativo (Expo / React Native) que redesenha o SIGAA do IFC, com uma AP
 |:--:|:--:|:--:|:--:|
 | <img src="docs/img/frequencia.png" width="180"> | <img src="docs/img/perfil.png" width="180"> | <img src="docs/img/inicio-escuro.png" width="180"> | <img src="docs/img/notas-escuro.png" width="180"> |
 
-## Instalar o APK
-
-1. Abra a aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/releases) e baixe o `.apk` mais recente (ou, em *Actions → Compilar APK*, o artefato da última execução).
-2. No Android, permita instalar de fontes desconhecidas para o navegador/gerenciador de arquivos.
-3. Abra o app e entre com o usuário e a senha do SIGAA.
-
-Para compilar: *Actions → Compilar APK (Android) → Run workflow*, ou crie uma tag `v0.1.0`. Antes, defina em *Settings → Secrets and variables → Actions → Variables* a variável **`API_URL`** (ex.: `https://api.seudominio.com`). Alternativa com EAS: [docs/APK.md](docs/APK.md).
-
-## Testar sem servidor
-
-Sem `EXPO_PUBLIC_API_URL`, o app abre com o botão **Ver demonstração** e dados fictícios.
-
-Aplicativo de celular (React Native + Expo) que redesenha a experiência do SIGAA do IFC, com uma interface limpa e fluida, e uma API própria que lê o SIGAA em nome do aluno.
-
-> **Projeto não oficial.** Não tem vínculo com o IFC nem com a equipe do SIGAA. A marca do IFC não faz parte do repositório (há só uma imagem provisória no lugar da logo).
-
-## O que o app mostra
-Início (semana, próximas atividades, último aviso) · Turmas (professores, notas AV1–AV3, frequência, postagens do professor, download e visualização de materiais) · Notas e histórico (MC/IRA) · Frequência com faltas por dia e limite de 25% · Tarefas e avaliações · Perfil com tema escuro.
-
 ## Como funciona
+
 ```
-App (Expo)  ──HTTPS──▶  nginx / Cloudflare  ──▶  API (Node + Fastify, Docker)  ──▶  SIGAA
+App (Expo / React Native)  ──HTTPS──▶  API (Node + Fastify)  ──▶  SIGAA
 ```
-A API faz o login no SIGAA com os dados do aluno, mantém a sessão só na memória e devolve JSON. O app guarda apenas um token de sessão no cofre do aparelho; a senha não é gravada em nenhum lugar.
 
-| Pasta | Conteúdo |
-|---|---|
-| [`api/`](api) | Backend: leitores das páginas do SIGAA, sessões, limites e proteções, Docker |
-| [`app/`](app) | App Expo/React Native (TypeScript) |
-| [`docs/`](docs) | [Segurança](docs/SEGURANCA.md) e [gerar o APK](docs/APK.md) |
+A API entra no SIGAA com os dados do aluno e devolve JSON para o app. O app só guarda um token de sessão no cofre do aparelho; a senha não é gravada.
 
-## Rodando localmente
-Requisitos: Node 22+.
+## Baixar
 
-```bash
-# API
-cd api && npm ci && npm test && npm run dev        # http://localhost:3000
+APK para Android na aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/releases).
 
-# App (em outro terminal)
-cd app && npm ci
-cp .env.example .env                               # ajuste EXPO_PUBLIC_API_URL (https://...)
-npx expo start
-```
-Sem `EXPO_PUBLIC_API_URL`, o app abre em modo demonstração com dados fictícios. Fora do desenvolvimento, o app só aceita API em `https://`.
+## Aviso
+
+Projeto pessoal e não oficial. Use por sua conta e risco e só com a sua própria conta.
