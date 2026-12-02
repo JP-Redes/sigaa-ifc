@@ -10,7 +10,7 @@ export type Turma = {
 export type Tarefa = { id: string; turmaId: string; turma: string; tipo: string; nome: string; prazo: string };
 export type Aluno = {
   nome: string; matricula: string; curso: string; campus: string; nivel: string; status: string;
-  entrada: string; mc: string; ira: string; semestre: string;
+  entrada: string; mc: string; ira: string; semestre: string; foto?: FotoRef;
   integralizado: string; chPendente: string;
 };
 export type Disciplina = { codigo: string; nome: string } & Notas;
@@ -32,4 +32,24 @@ export type Novidade = { data: string; texto: string };
 export type DetalheTurma = {
   turmaId: string; frequencia?: Frequencia; avaliacoes?: Avaliacoes; andamento?: Andamento;
   topicos?: Topico[]; novidades?: Novidade[]; professores?: string[];
+};
+
+/** Foto servida pelo SIGAA em /shared/verFoto?idFoto=…&key=…; a API repassa (redimensionada) em GET /foto. */
+export type FotoRef = { id: string; key: string };
+export type Docente = { nome: string; departamento?: string; formacao?: string; usuario?: string; email?: string; foto?: FotoRef };
+export type Discente = { nome: string; curso?: string; matricula?: string; usuario?: string; email?: string; foto?: FotoRef };
+export type Participantes = { docentes: Docente[]; discentes: Discente[] };
+export type Cronograma = { inicio: string; fim: string; descricao: string };
+export type Referencia = { tipo: string; descricao: string };
+export type PlanoEnsino = {
+  metodologia?: string; avaliacao?: string; atendimento?: string;
+  cronograma: Cronograma[]; avaliacoes: { data: string; descricao: string }[];
+  basicas: Referencia[]; complementares: Referencia[];
+};
+export type DataAvaliacao = { data: string; hora: string; descricao: string };
+export type Noticia = { titulo: string; data: string };
+export type TarefaTurma = { titulo: string; periodo: string; nota: boolean; envios: number };
+export type SecaoTurma = 'participantes' | 'plano' | 'avaliacoes' | 'noticias' | 'tarefas';
+export type TurmaExtras = {
+  participantes?: Participantes; plano?: PlanoEnsino; avaliacoes?: DataAvaliacao[]; noticias?: Noticia[]; tarefas?: TarefaTurma[];
 };

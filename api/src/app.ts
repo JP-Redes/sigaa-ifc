@@ -2,13 +2,16 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { SigaaClient, SigaaError, lerLimitado } from './sigaa.js';
 import { ErroHttp, Sessoes, Tentativas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
+import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
+import { chaveFoto, fotoEmCache, reduzirFoto } from './foto.js';
 import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores } from './parse.js';
-import { Dados, DetalheTurma } from './types.js';
+import { Dados, DetalheTurma, SecaoTurma, TurmaExtras } from './types.js';
 
 type Sessao = {
   client: SigaaClient; fila: Promise<unknown>;
   cache?: { dados: Dados; at: number };
   det?: { dados: DetalheTurma[]; at: number };
+  extras: Map<string, { dados: TurmaExtras; at: number }>;
   emVoo: { me?: Promise<Dados>; det?: Promise<DetalheTurma[]> };
   uso: Map<string, { n: number; ate: number }>;
 };
@@ -18,6 +21,12 @@ const CACHE = 2 * MIN;
 const CACHE_DET = 10 * MIN;
 const MAX_ARQUIVO = 30 * 1024 * 1024;
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : padrao; };
+
+function pick<T extends object>(o: T, ks: (keyof T)[]): Partial<T> {
+  const r: Partial<T> = {};
+  for (const k of ks) r[k] = o[k];
+  return r;
+}
 
 export async function criarApp() {
   const sessoes = new Sessoes<Sessao>({
@@ -45,7 +54,7 @@ export async function criarApp() {
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
 
   app.addHook('onSend', async (_req, reply) => {
-    reply.header('cache-control', 'no-store');
+    if (!reply.getHeader('cache-control')) reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; sandbox");
@@ -98,7 +107,7 @@ export async function criarApp() {
       throw e;
     } finally { loginsAtivos--; }
     falhasUsuario.zerar(chaveU);
-    const token = sessoes.criar(hmac(cred.usuario.toLowerCase()), { client, fila: Promise.resolve(), emVoo: {}, uso: new Map() });
+    const token = sessoes.criar(hmac(cred.usuario.toLowerCase()), { client, fila: Promise.resolve(), emVoo: {}, extras: new Map(), uso: new Map() });
     return { token };
   });
 
@@ -156,6 +165,78 @@ export async function criarApp() {
       return out;
     }).then((d) => { s.det = { dados: d, at: Date.now() }; return d; }).finally(() => { s.emVoo.det = undefined; });
     return s.emVoo.det;
+  });
+
+
+  const SECOES: Record<SecaoTurma, string> = {
+    participantes: 'Participantes', plano: 'Plano de Ensino', avaliacoes: 'Avaliações', noticias: 'Notícias', tarefas: 'Tarefas',
+  };
+  const CACHE_EXTRAS = 10 * MIN;
+
+  /**
+   * Conteúdo de uma turma que o app só precisa quando o aluno abre a tela: participantes (com fotos),
+   * plano de ensino, datas de avaliação, notícias e tarefas. `secoes` limita o que é buscado (cada seção
+   * é uma ida ao SIGAA) e o resultado fica 10 min em cache por sessão.
+   */
+  app.get<{ Querystring: { id?: string; secoes?: string } }>('/turma', async (req) => {
+    const s = sessao(req.headers.authorization);
+    limite(s, 'turma', 20, MIN);
+    const id = req.query.id ?? '';
+    if (typeof id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(id)) throw new ErroHttp('Turma inválida', 400);
+    const pedidas = [...new Set(String(req.query.secoes ?? 'participantes,plano').split(',').map((x) => x.trim()).filter(Boolean))];
+    if (!pedidas.length || pedidas.length > 5 || !pedidas.every((x): x is SecaoTurma => x in SECOES)) throw new ErroHttp('Seções inválidas', 400);
+    const secoes = pedidas as SecaoTurma[];
+
+    return serial(s, async () => {
+      const base = s.cache?.dados ?? (await montarDados(s));
+      const turma = base.turmas.find((t) => t.id === id);
+      if (!turma) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno
+      const guardado = s.extras.get(id);
+      const vivo = guardado && Date.now() - guardado.at < CACHE_EXTRAS ? guardado.dados : {};
+      const faltam = secoes.filter((k) => vivo[k] === undefined);
+      if (!faltam.length) return pick(vivo, secoes);
+
+      const novo: TurmaExtras = { ...vivo };
+      let ava = await s.client.abrirTurma(await s.client.portalDiscente(), turma.nome);
+      for (const k of faltam) {
+        let html: string;
+        try { html = await s.client.menuTurma(ava, SECOES[k]); } catch {
+          // o SIGAA às vezes perde a "turma aberta": reabre uma vez e tenta de novo
+          ava = await s.client.abrirTurma(await s.client.portalDiscente(), turma.nome);
+          html = await s.client.menuTurma(ava, SECOES[k]);
+        }
+        if (k === 'participantes') novo.participantes = parseParticipantes(html);
+        else if (k === 'plano') novo.plano = parsePlanoEnsino(html);
+        else if (k === 'avaliacoes') novo.avaliacoes = parseDatasAvaliacoes(html);
+        else if (k === 'noticias') novo.noticias = parseNoticias(html);
+        else novo.tarefas = parseTarefasTurma(html);
+      }
+      s.extras.set(id, { dados: novo, at: Date.now() });
+      if (s.extras.size > 30) s.extras.delete(s.extras.keys().next().value as string);
+      return pick(novo, secoes);
+    });
+  });
+
+  // Foto de perfil (aluno, colega ou professor) em miniatura. Só id numérico e chave de 8–64 caracteres.
+  app.get<{ Querystring: { id?: string; key?: string } }>('/foto', async (req, reply) => {
+    const s = sessao(req.headers.authorization);
+    limite(s, 'foto', 120, MIN);
+    const { id = '', key = '' } = req.query;
+    if (typeof id !== 'string' || typeof key !== 'string' || !/^\d{1,12}$/.test(id) || !/^[A-Za-z0-9]{8,64}$/.test(key)) throw new ErroHttp('Foto inválida', 400);
+    const k = chaveFoto(id, key);
+    let f = fotoEmCache(k);
+    if (!f) {
+      f = await serial(s, async () => {
+        const res = await s.client.foto(id, key);
+        const tipo = res.headers.get('content-type') ?? '';
+        if (!res.ok || !/^image\//i.test(tipo)) { await res.body?.cancel().catch(() => {}); throw new ErroHttp('Foto indisponível', 404); }
+        const r = await reduzirFoto(k, await lerLimitado(res, 4 * 1024 * 1024), tipo);
+        return { ...r, at: Date.now() };
+      });
+    }
+    reply.header('content-type', f.tipo);
+    reply.header('cache-control', 'private, max-age=86400'); // o app guarda no aparelho
+    return reply.send(f.buf);
   });
 
   // Baixa um material da turma com a sessão do usuário e repassa ao app (o SIGAA exige o login).
