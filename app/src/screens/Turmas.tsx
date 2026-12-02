@@ -1,0 +1,132 @@
+import React, { useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Card, Chip, Row, Title } from '../components/ui';
+import { Visualizador } from '../components/Visualizador';
+import { abrir as abrirItem, baixar, compartilhar, Visual } from '../data/arquivos';
+import { Dados, DetalheTurma as DetTurma, ItemTopico } from '../data/types';
+import { colors, fonts, themed } from '../theme';
+
+export function ListaTurmas({ dados, abrir }: { dados: Dados; abrir: (id: string) => void }) {
+  return (
+    <View style={{ gap: 16 }}>
+      <Title>Turmas {dados.aluno.semestre}</Title>
+      {dados.turmas.map((t) => (
+        <Pressable key={t.id} onPress={() => abrir(t.id)} accessibilityRole="button" style={s.item}>
+          <View style={[s.bar, { backgroundColor: t.cor }]} />
+          <View style={{ flex: 1, gap: 4, paddingVertical: 16 }}>
+            <Text style={s.name}>{t.nome}</Text>
+            <Text style={s.meta}>{t.dias} · {t.local}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id: string; detalhes: DetTurma[] | null; voltar: () => void }) {
+  const t = dados.turmas.find((x) => x.id === id);
+  if (!t) return null;
+  const tarefas = dados.tarefas.filter((x) => x.turmaId === id);
+  const det = detalhes?.find((x) => x.turmaId === id);
+  const [visual, setVisual] = useState<Visual | null>(null);
+  const [baixando, setBaixando] = useState<string | null>(null);
+  const tocar = async (it: ItemTopico, modo: 'abrir' | 'salvar') => {
+    if (baixando) return;
+    setBaixando(it.titulo);
+    try {
+      if (modo === 'salvar' && it.arquivo) await compartilhar(await baixar(it, t.id), it.titulo);
+      else setVisual(await abrirItem(it, t.id));
+    } catch (e) { Alert.alert('Não foi possível abrir', (e as Error).message); }
+    finally { setBaixando(null); }
+  };
+  const faltas = (det?.frequencia?.dias ?? []).reduce((a, x) => a + x.faltas, 0);
+  return (
+    <View style={{ gap: 16 }}>
+      <Chip label="← Turmas" onPress={voltar} />
+      <View style={[s.hero, { backgroundColor: t.cor }]}>
+        <Text style={s.kicker}>{t.codigo}</Text>
+        <Text style={s.heroTitle}>{t.nome}</Text>
+        {!!det?.professores?.length && <Text style={s.prof}>{det.professores.join(' · ')}</Text>}
+      </View>
+      <Card>
+        <Row label="Local" value={t.local} />
+        <Row label="Dias" value={t.dias} />
+        <Row label="Período" value={t.periodo} />
+        <Row label="Unidade 1" value={t.notas?.u1 || '—'} />
+        <Row label="Unidade 2" value={t.notas?.u2 || '—'} />
+        <Row label="AV1 / AV2 / AV3" value={det?.avaliacoes ? [det.avaliacoes.av1, det.avaliacoes.av2, det.avaliacoes.av3].map((n) => n || '—').join(' / ') : '—'} />
+        <Row label="Faltas" value={det?.frequencia ? String(faltas) : t.notas?.faltas || '0'} />
+        <Row label="Frequência" value={det?.frequencia ? `${det.frequencia.pctCH}%` : '—'} />
+        <Row label="Aulas ministradas" value={det?.andamento ? `${det.andamento.ministradas} de ${det.andamento.total}` : '—'} />
+      </Card>
+      {t.aviso && (
+        <View style={s.aviso}><Text style={s.avisoText}><Text style={{ fontFamily: fonts.bold }}>{t.aviso.data} · </Text>{t.aviso.texto}</Text></View>
+      )}
+      <Text style={s.sec}>Postagens do professor</Text>
+      {!detalhes && <Text style={s.meta}>Carregando postagens…</Text>}
+      {detalhes && !(det?.topicos?.length) && <Card><Text style={s.meta}>Nenhuma postagem encontrada nesta turma.</Text></Card>}
+      {(det?.novidades?.length ?? 0) > 0 && (
+        <Card>
+          <Text style={s.meta}>Novidades</Text>
+          {det!.novidades!.slice(0, 4).map((n, i) => (
+            <Text key={i} style={s.nov}><Text style={{ fontFamily: fonts.bold }}>{n.data} · </Text>{n.texto}</Text>
+          ))}
+        </Card>
+      )}
+      {[...(det?.topicos ?? [])].reverse().map((tp, i) => (
+        <Card key={i}>
+          <Text style={s.meta}>{tp.inicio === tp.fim ? tp.inicio : `${tp.inicio} – ${tp.fim}`}</Text>
+          <Text style={s.name}>{tp.titulo}</Text>
+          {tp.itens.map((it, j) => (
+            <View key={j} style={s.item2}>
+              <Text style={s.tag}>{it.tipo === 'arquivo' ? 'ARQUIVO' : it.tipo === 'video' ? 'VÍDEO' : it.tipo === 'link' ? 'LINK' : 'ITEM'}</Text>
+              <Text style={s.itemText}>{it.titulo}</Text>
+              {(it.url || it.arquivo) && (
+                <View style={s.acoes}>
+                  <Pressable onPress={() => tocar(it, 'abrir')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Abrir ${it.titulo}`} style={[s.btn, s.btnPrim]}>
+                    <Text style={s.btnPrimT}>{baixando === it.titulo ? '...' : 'Abrir'}</Text>
+                  </Pressable>
+                  {!!it.arquivo && (
+                    <Pressable onPress={() => tocar(it, 'salvar')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Baixar ${it.titulo}`} style={s.btn}>
+                      <Text style={s.btnT}>Baixar</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </View>
+          ))}
+        </Card>
+      ))}
+      {tarefas.map((x) => (
+        <Card key={x.id}>
+          <Text style={s.meta}>{x.tipo} · {x.prazo}</Text>
+          <Text style={s.name}>{x.nome}</Text>
+        </Card>
+      ))}
+      <Visualizador item={visual} onFechar={() => setVisual(null)} onSalvar={() => visual && compartilhar(visual.uri, visual.titulo).catch((e) => Alert.alert('Não foi possível salvar', (e as Error).message))} />
+    </View>
+  );
+}
+
+const s = themed(() => ({
+  item: { flexDirection: 'row', gap: 14, backgroundColor: colors.card, borderRadius: 20, paddingHorizontal: 16, alignItems: 'stretch' },
+  bar: { width: 6, borderRadius: 3, marginVertical: 16 },
+  name: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
+  meta: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
+  hero: { borderRadius: 24, padding: 22, gap: 8 },
+  kicker: { fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1, color: '#fff', opacity: 0.9 },
+  heroTitle: { fontFamily: fonts.display, fontSize: 24, color: '#fff', lineHeight: 28 },
+  prof: { fontFamily: fonts.semi, fontSize: 14, color: '#fff', opacity: 0.92 },
+  sec: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink, marginTop: 4 },
+  nov: { fontFamily: fonts.body, fontSize: 14, color: colors.ink },
+  item2: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, flexWrap: 'wrap' },
+  acoes: { flexDirection: 'row', gap: 8 },
+  btn: { minHeight: 40, minWidth: 64, paddingHorizontal: 12, borderRadius: 20, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },
+  btnPrim: { backgroundColor: colors.accent },
+  btnT: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink },
+  btnPrimT: { fontFamily: fonts.bold, fontSize: 13, color: '#fff' },
+  tag: { fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.5, color: colors.muted, backgroundColor: colors.chip, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3, overflow: 'hidden' },
+  itemText: { flex: 1, minWidth: 140, fontFamily: fonts.semi, fontSize: 14, color: colors.ink },
+  aviso: { backgroundColor: colors.warnBg, borderRadius: 20, padding: 16 },
+  avisoText: { fontFamily: fonts.body, fontSize: 14, color: colors.ink },
+}));

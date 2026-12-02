@@ -1,0 +1,52 @@
+# Exemplo de conf para o nginx em Docker. Ajuste as linhas ssl_* para o seu certificado
+# (certificados do seu domínio, options-ssl-nginx.conf e ssl-dhparams.pem) e acrescente o resto.
+
+# Limites de requisições por IP real do cliente (precisam ficar fora do bloco server).
+limit_req_zone $binary_remote_addr zone=api_login:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=api_geral:10m rate=10r/s;
+
+server {
+    listen 80;
+    server_name api.exemplo.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name api.exemplo.com;
+
+    # ---- mantenha o que você já tem aqui (certificados e opções TLS) ----
+    ssl_certificate     /etc/letsencrypt/live/SEU-DOMINIO/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/SEU-DOMINIO/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    # ---------------------------------------------------------------------
+
+    server_tokens off;
+
+    # IP real do cliente: só aceita o cabeçalho CF-Connecting-IP quando a conexão vem de um IP da Cloudflare.
+    # Arquivo gerado por deploy/atualizar-cloudflare-ips.sh
+    include /etc/nginx/conf.d/cloudflare-realip.inc;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    # A API só usa estes métodos e corpos pequenos (login tem poucas centenas de bytes).
+    if ($request_method !~ ^(GET|POST)$) { return 405; }
+    client_max_body_size 4k;
+    client_header_timeout 10s;
+    client_body_timeout 10s;
+    keepalive_timeout 30s;
+
+    location = /login {
+        limit_req zone=api_login burst=3 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/conf.d/api-proxy.inc;
+    }
+
+    location / {
+        limit_req zone=api_geral burst=30 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/conf.d/api-proxy.inc;
+    }
+}
