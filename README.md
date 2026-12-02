@@ -65,11 +65,3 @@ cp .env.example .env                               # ajuste EXPO_PUBLIC_API_URL 
 npx expo start
 ```
 Sem `EXPO_PUBLIC_API_URL`, o app abre em modo demonstração com dados fictícios. Fora do desenvolvimento, o app só aceita API em `https://`.
-
-## Publicando
-- API: [`api/README.md`](api/README.md) (Docker + nginx).
-- APK para a turma: [`docs/APK.md`](docs/APK.md).
-- Antes de abrir para outras pessoas, leia [`docs/SEGURANCA.md`](docs/SEGURANCA.md): quem usa entrega a senha do SIGAA ao servidor de quem hospeda a API, e vale combinar com a TI do IFC.
-
-## Privacidade
-Não versione `.env`, `portal.html`, `notas.html` nem HARs: contêm dados pessoais (o `.gitignore` já ignora). Os testes usam dados fictícios.
