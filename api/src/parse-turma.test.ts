@@ -60,10 +60,10 @@ const PLANO = `<body><h2>Plano de Ensino</h2>
  <tr><td> 11/08/2026 </td><td> 11/08/2026 </td><td> Cabeamento metálico </td></tr></table>
 <h3>Avaliações</h3>
 <table class="listagem"><tr><th>Data</th><th>Descrição</th></tr><tr><td>29/09/2026</td><td>Avaliação 01</td></tr></table>
-<div><h3>Referências Básicas</h3>
-<table class="listagem"><tr><th>Tipo de material</th><th>Descrição</th></tr><tr><td>Livro</td><td>AUTOR, A. Redes. 2006.</td></tr></table></div>
-<div><h3>Referências Complementares</h3>
-<table class="listagem"><tr><th>Tipo de material</th><th>Descrição</th></tr><tr><td>Livro</td><td>OUTRO, B. Cabos. 2010.</td></tr><tr><td>Artigo</td><td>TERCEIRO, C. Fibras.</td></tr></table></div>
+<div>
+<table class="listagem"><tr><th colspan="2">Referências Básicas</th></tr><tr><th>Tipo de material</th><th>Descrição</th></tr><tr><td>Livro</td><td>AUTOR, A. Redes. 2006.</td></tr></table></div>
+<div>
+<table class="listagem"><tr><th colspan="2">Referências Complementares</th></tr><tr><th>Tipo de material</th><th>Descrição</th></tr><tr><td>Livro</td><td>OUTRO, B. Cabos. 2010.</td></tr><tr><td>Artigo</td><td>TERCEIRO, C. Fibras.</td></tr></table></div>
 </body>`;
 
 test('plano de ensino: metodologia, cronograma, avaliações e referências', () => {
