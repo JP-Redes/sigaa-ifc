@@ -6,8 +6,10 @@ Node 22+, Fastify 5, cheerio. Faz login no SIGAA, lê portal, notas, turma virtu
 | Rota | Descrição |
 |---|---|
 | `POST /login` | `{usuario, senha}` → `{token}` (a senha não é guardada) |
-| `GET /me` | aluno, turmas, tarefas e histórico de notas |
+| `GET /me` | aluno (com `foto`), turmas, tarefas e histórico de notas |
 | `GET /detalhes` | por turma: frequência, avaliações, andamento, postagens e professores |
+| `GET /turma?id=…&secoes=…` | conteúdo da turma sob demanda, em cache de 10 min: `participantes` (docentes e colegas com foto, curso, matrícula e e-mail), `plano` (metodologia, atendimento, cronograma, avaliações, referências), `avaliacoes` (datas), `noticias`, `tarefas`. Padrão: `participantes,plano`; pedir só o necessário é mais rápido (cada seção é uma ida ao SIGAA) |
+| `GET /foto?id=…&key=…` | foto de perfil em miniatura (160×160 JPEG, ~6 KB; o original do SIGAA tem ~700 KB), vinda dos campos `foto` de `/me` e `/turma`; cache no servidor e `cache-control: private, max-age=86400` |
 | `GET /arquivo?id=…&turma=…` | baixa um material da turma |
 | `POST /logout` | encerra a sessão |
 | `GET /health` | verificação de saúde |
