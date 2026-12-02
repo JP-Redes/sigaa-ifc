@@ -43,4 +43,4 @@ APK para Android na aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/rel
 
 ## Aviso
 
-Projeto pessoal e não oficial. Use por sua conta e risco e só com a sua própria conta.
+Projeto pessoal e não oficial.
