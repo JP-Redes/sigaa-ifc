@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
+import { limpa } from './util.js';
 import type { Docente, Discente, DataAvaliacao, FotoRef, Noticia, Participantes, PlanoEnsino, Referencia, TarefaTurma } from './types.js';
 
-const limpa = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** /shared/verFoto?idFoto=1234567&key=<32 hex>  ->  { id, key } (só aceita o formato esperado). */
 export function parseFoto(src: string | undefined): FotoRef | undefined {
@@ -46,7 +46,7 @@ const rotulo = (txt: string, nome: string, proximos: string[]) => {
   return limpa(txt.match(re)?.[1] ?? '') || undefined;
 };
 
-function pessoa($: $, info: El) {
+function pessoa(info: El) {
   const txt = limpa(info.text());
   const nome = limpa(info.find('strong').first().text());
   const foto = parseFoto(info.prev('td').find('img[src*="verFoto"]').attr('src'));
@@ -65,11 +65,11 @@ export function parseParticipantes(html: string): Participantes {
     return tab.find('td').filter((_, td) => $(td).find('strong').length > 0 && /Usu[áa]rio:/i.test($(td).text())).map((_, td) => $(td)).get();
   };
   const docentes: Docente[] = lista(/^(docentes?|professor(es)?)\b/i).map((td) => {
-    const { nome, foto, txt, L } = pessoa($, td);
+    const { nome, foto, txt, L } = pessoa(td);
     return { nome, foto, departamento: rotulo(txt, 'Departamento', L), formacao: rotulo(txt, 'Formação', L), usuario: rotulo(txt, 'Usuário', L), email: rotulo(txt, 'E-?mail', L) };
   }).filter((d) => d.nome);
   const discentes: Discente[] = lista(/^(discentes?|alunos?)\b/i).map((td) => {
-    const { nome, foto, txt, L } = pessoa($, td);
+    const { nome, foto, txt, L } = pessoa(td);
     return { nome, foto, curso: rotulo(txt, 'Curso', L), matricula: rotulo(txt, 'Matrícula', L), usuario: rotulo(txt, 'Usuário', L), email: rotulo(txt, 'E-?mail', L) };
   }).filter((d) => d.nome);
   return { docentes, discentes };
