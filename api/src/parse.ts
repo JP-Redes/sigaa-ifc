@@ -146,6 +146,53 @@ export function parsePortal(html: string, historico: Periodo[] = []): Dados {
   return { aluno, turmas, tarefas, historico };
 }
 
+/** Uma turma da página "Ver turmas anteriores"; `onclick` é o link do SIGAA para abrir a turma virtual (fica só no servidor). */
+export type TurmaListada = { semestre: string; componente: string; turma: Turma; onclick?: string };
+
+/**
+ * Página "Ver turmas anteriores" (/sigaa/portais/discente/turmas.jsf): table.listagem com uma linha td.periodo por
+ * semestre ("2026.1") e, abaixo, uma linha por turma: [CÓDIGO - NOME, turma, CH, horário (datas), link "Acessar Turma Virtual"].
+ * As notas vêm do histórico (relatório de notas), casadas pelo código do componente ou pelo nome.
+ */
+export function parseTurmasAnteriores(html: string, historico: Periodo[] = []): TurmaListada[] {
+  const $ = cheerio.load(html);
+  const out: TurmaListada[] = [];
+  const usados = new Set<string>();
+  let semestre = '';
+  let n = 0;
+  $('table.listagem tr').each((_, tr) => {
+    const per = $(tr).children('td.periodo');
+    if (per.length) { semestre = limpa(per.text()).match(/\d{4}\.\d/)?.[0] ?? ''; n = 0; return; }
+    const tds = $(tr).children('td');
+    if (!semestre || tds.length < 4) return;
+    const disc = limpa($(tds[0]).text());
+    const m = disc.match(/^([A-Z0-9.]+)\s*-\s*(.+)$/i);
+    const componente = m ? m[1] : '';
+    const nomeBruto = m ? m[2] : disc;
+    if (!nomeBruto) return;
+    const horarioTxt = limpa($(tds[3]).text());
+    const codigos = horarioTxt.match(/\b[2-7]+[MTN]\d+\b/g) ?? [];
+    const periodo = horarioTxt.match(/\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)/);
+    const { dias, diaSemana } = parseHorario(codigos);
+    // id estável e legível: nome + semestre ("banco-de-dados-2026-1"); repetido no mesmo semestre ganha "-t2", "-t3"…
+    const baseId = `${slug(nomeBruto)}-${semestre.replace('.', '-')}`.slice(0, 74);
+    let id = baseId;
+    for (let k = 2; usados.has(id); k++) id = `${baseId}-t${k}`;
+    usados.add(id);
+    const notas = historico.find((p) => p.semestre === semestre)?.disciplinas
+      // pelo código do componente; o nome só vale quando falta código (duas turmas podem ter o mesmo nome)
+      .find((d) => (componente && d.codigo ? d.codigo.toUpperCase() === componente.toUpperCase() : chave(d.nome) === chave(nomeBruto)));
+    const turma: Turma = {
+      id, nome: titulo(nomeBruto), codigo: codigos.join(' · '), dias, diaSemana, local: '',
+      periodo: periodo ? `${periodo[1]} – ${periodo[2]}` : '', cor: CORES[n++ % CORES.length],
+      ...(notas ? { notas: { u1: notas.u1, u2: notas.u2, rec: notas.rec, resultado: notas.resultado, faltas: notas.faltas, situacao: notas.situacao } } : {}),
+    };
+    const onclick = $(tr).find('a[title="Acessar Turma Virtual"]').attr('onclick') ?? $(tr).find('a[onclick*="frontEndIdTurma"]').attr('onclick');
+    out.push({ semestre, componente, turma, ...(onclick ? { onclick } : {}) });
+  });
+  return out;
+}
+
 /** "Mapa de Frequências" da turma virtual. */
 export function parseFrequencia(html: string): Frequencia | null {
   const $ = cheerio.load(html);

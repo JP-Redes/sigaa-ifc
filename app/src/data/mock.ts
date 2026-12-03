@@ -85,10 +85,21 @@ export const mockExtras: import('./types').TurmaExtras = {
   },
 };
 
-export const mockPerfil: import('./types').DadosPessoais = {
-  secoes: [
-    { titulo: 'Dados gerais', campos: [{ rotulo: 'Matrícula', valor: '2024000001' }, { rotulo: 'Nome', valor: 'MARIA SOUZA LIMA' }, { rotulo: 'Curso', valor: 'REDES DE COMPUTADORES' }, { rotulo: 'Nacionalidade', valor: 'Brasileira' }] },
-    { titulo: 'Documentos', campos: [{ rotulo: 'CPF', valor: '*********00' }, { rotulo: 'RG', valor: '*****00' }] },
-    { titulo: 'Endereço', campos: [{ rotulo: 'Bairro', valor: 'Centro' }, { rotulo: 'Cidade', valor: 'Sombrio' }] },
+const nota = (u1: string, u2: string, resultado: string, faltas: string) => ({ u1, u2, rec: '', resultado, faltas, situacao: 'APROVADO' });
+export const mockSemestres: import('./types').Semestres = {
+  atual: mock.aluno.semestre,
+  semestres: [
+    { semestre: mock.aluno.semestre, turmas: mock.turmas },
+    { semestre: '2026.1', turmas: [
+      { id: 'administracao-de-sistemas-operacionais-2026-1', nome: 'Administração de Sistemas Operacionais', codigo: '5N1234', dias: 'Qui noite', diaSemana: 'Qui', local: '', periodo: '23/02 – 03/07', cor: '#0E7C86', notas: nota('9,2', '9,2', '9,2', '8') },
+      { id: 'banco-de-dados-2026-1', nome: 'Banco de Dados', codigo: '4N1234 · 7N4', dias: 'Qua e Sáb noite', diaSemana: 'Qua', local: '', periodo: '19/02 – 29/05', cor: '#17713D', notas: nota('8,0', '9,5', '8,8', '4') },
+    ] },
+    { semestre: '2025.2', turmas: [
+      { id: 'redes-de-computadores-2025-2', nome: 'Redes de Computadores', codigo: '2N1234', dias: 'Seg noite', diaSemana: 'Seg', local: '', periodo: '04/08 – 12/12', cor: '#0E7C86', notas: nota('7,5', '8,0', '7,8', '6') },
+    ] },
   ],
 };
+export const mockDetalhesAnteriores: import('./types').DetalheTurma[] = mockSemestres.semestres.slice(1).flatMap((s) => s.turmas).map((t) => ({
+  turmaId: t.id, professores: ['PROFESSOR EXEMPLO'],
+  topicos: [{ titulo: 'Apresentação da disciplina', inicio: '19/02', fim: '19/02', itens: [{ titulo: 'plano-de-ensino.pdf', tipo: 'arquivo', arquivo: 'A1B2C3D4E5F60009' }] }],
+}));
