@@ -36,7 +36,8 @@ function Shell() {
   const [turmaId, setTurmaId] = useState<string | null>(null);
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [logado, setLogado] = useState<boolean | null>(null);
+  // Começa no login: ele não depende da API, então aparece de imediato. Se houver token salvo, entra direto.
+  const [logado, setLogado] = useState<boolean | null>(false);
   const [detalhes, setDetalhes] = useState<DetTurma[] | null>(null);
   const [erroDet, setErroDet] = useState<string | null>(null);
 
@@ -53,7 +54,7 @@ function Shell() {
 
   useEffect(() => {
     if (!temApi()) { setLogado(false); return; }
-    limparCache(); lerToken().then((t) => { setLogado(!!t); if (t) carregar(); });
+    limparCache(); lerToken().then((t) => { if (t) { setLogado(true); carregar(); } });
   }, []);
 
   const aoEntrar = () => { setLogado(true); carregar(); };
