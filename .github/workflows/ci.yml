@@ -19,8 +19,6 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: api/package-lock.json }
       - run: npm ci
       - run: npx tsc --noEmit
-      - name: Lógica da agenda
-        run: npx --yes tsx --test src/data/agendaLogica.test.ts
       - run: npm test
 
   app:
