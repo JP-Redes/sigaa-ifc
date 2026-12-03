@@ -6,8 +6,8 @@ import { ErroHttp, Sessoes, Tentativas, hmac, usuarioPermitido, validarCredencia
 import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
 import { parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 import { chaveFoto, fotoEmCache, reduzirFoto } from './foto.js';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores } from './parse.js';
-import { Dados, DetalheTurma, SecaoTurma, TurmaExtras } from './types.js';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, TurmaListada } from './parse.js';
+import { Dados, DetalheTurma, SecaoTurma, Semestres, Turma, TurmaExtras } from './types.js';
 
 type Sessao = {
   client: SigaaClient; fila: Promise<unknown>;
@@ -15,7 +15,10 @@ type Sessao = {
   det?: { dados: DetalheTurma[]; at: number };
   extras: Map<string, { dados: TurmaExtras; at: number }>;
   misc: Map<string, { dados: unknown; at: number }>;
-  emVoo: { me?: Promise<Dados>; det?: Promise<DetalheTurma[]> };
+  emVoo: { me?: Promise<Dados>; det?: Promise<DetalheTurma[]>; detSem: Map<string, Promise<DetalheTurma[]>> };
+  /** Turmas de todos os semestres ("Ver turmas anteriores") e detalhes já buscados de semestres anteriores. */
+  turmas?: { dados: TurmaListada[]; at: number };
+  detSem: Map<string, { dados: DetalheTurma[]; at: number }>;
   uso: Map<string, { n: number; ate: number }>;
 };
 
@@ -23,6 +26,8 @@ const MIN = 60_000;
 const CACHE = 2 * MIN;
 const CACHE_DET = 10 * MIN;
 const CACHE_EXTRAS = 10 * MIN;
+const CACHE_SEMESTRES = 30 * MIN; // semestres que já acabaram quase não mudam
+const SEMESTRE = /^\d{4}\.\d$/;
 const MAX_ARQUIVO = 30 * 1024 * 1024;
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : padrao; };
 
@@ -133,7 +138,7 @@ export async function criarApp() {
       throw e;
     } finally { loginsAtivos--; }
     falhasUsuario.zerar(chaveU);
-    const token = sessoes.criar(hmac(cred.usuario.toLowerCase()), { client, fila: Promise.resolve(), emVoo: {}, extras: new Map(), misc: new Map(), uso: new Map() });
+    const token = sessoes.criar(hmac(cred.usuario.toLowerCase()), { client, fila: Promise.resolve(), emVoo: { detSem: new Map() }, extras: new Map(), misc: new Map(), uso: new Map(), detSem: new Map() });
     return { token };
   });
 
@@ -148,6 +153,54 @@ export async function criarApp() {
   }
   /** Turmas e dados do aluno: usa o que já está na sessão (mesmo antigo) e só busca no SIGAA se não houver nada. */
   const base = async (s: Sessao) => s.cache?.dados ?? montarDados(s);
+
+  /** Todas as turmas do aluno, de todos os semestres (página "Ver turmas anteriores"), com as notas do histórico. */
+  async function listarTurmas(s: Sessao): Promise<TurmaListada[]> {
+    if (s.turmas && Date.now() - s.turmas.at < CACHE_SEMESTRES) return s.turmas.dados;
+    const { historico } = await base(s);
+    const dados = parseTurmasAnteriores(await s.client.turmasAnterioresHtml(), historico);
+    s.turmas = { dados, at: Date.now() };
+    return dados;
+  }
+
+  /** Semestres para o seletor do app: o atual usa as turmas do portal (com sala e avisos); os outros, a lista do SIGAA. */
+  function agruparSemestres(d: Dados, lista: TurmaListada[]): Semestres {
+    const atual = d.aluno.semestre;
+    const grupos = new Map<string, Turma[]>();
+    for (const x of lista) {
+      if (x.semestre === atual) continue;
+      if (!grupos.has(x.semestre)) grupos.set(x.semestre, []);
+      grupos.get(x.semestre)!.push(x.turma);
+    }
+    if (atual) grupos.set(atual, d.turmas);
+    const semestres = [...grupos.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([semestre, turmas]) => ({ semestre, turmas }));
+    return { atual, semestres };
+  }
+
+  type RefTurma = { turma: Turma; abrir: () => Promise<string> };
+  /**
+   * Acha uma turma do próprio aluno pelo id (do semestre atual ou de um anterior) e devolve como abri-la no SIGAA.
+   * Turma de outro aluno ou id inventado: undefined. A turma é sempre reaberta do zero (o SIGAA guarda a "turma aberta").
+   */
+  async function acharTurma(s: Sessao, id: string): Promise<RefTurma | undefined> {
+    const d = await base(s);
+    const atual = d.turmas.find((t) => t.id === id);
+    if (atual) return { turma: atual, abrir: async () => s.client.abrirTurma(await s.client.portalDiscente(), atual.nome) };
+    const antiga = (await listarTurmas(s)).find((x) => x.turma.id === id && x.semestre !== d.aluno.semestre);
+    if (!antiga) return undefined;
+    return {
+      turma: antiga.turma,
+      abrir: async () => {
+        const pagina = await s.client.turmasAnterioresHtml();
+        const onclick = parseTurmasAnteriores(pagina).find((x) => x.turma.id === id)?.onclick;
+        if (!onclick) throw new SigaaError('Turma não encontrada no SIGAA', 404);
+        return s.client.abrirTurmaAnterior(pagina, onclick);
+      },
+    };
+  }
+  /** Id de turma que esta sessão já sabe que é do aluno (para responder do cache sem entrar na fila). */
+  const turmaConhecida = (s: Sessao, id: string) =>
+    !!s.cache?.dados.turmas.some((t) => t.id === id) || !!s.turmas?.dados.some((x) => x.turma.id === id);
 
   /** `?novo=1` (puxar para atualizar no app) ignora o cache; os limites por sessão continuam valendo. */
   const forcar = (q: unknown) => (q as { novo?: string } | undefined)?.novo === '1';
@@ -166,14 +219,14 @@ export async function criarApp() {
    * (economiza reabrir a turma); se não vier ninguém, reabre a turma e tenta de novo. A lista completa fica
    * guardada para o GET /turma?secoes=participantes não precisar buscar outra vez.
    */
-  async function professoresDa(s: Sessao, turmaId: string, nome: string, paginaAtual: string): Promise<string[] | undefined> {
+  async function professoresDa(s: Sessao, turmaId: string, reabrir: () => Promise<string>, paginaAtual: string): Promise<string[] | undefined> {
     const ler = async (html: string) => {
       const pagina = await s.client.menuTurma(html, 'Participantes');
       return { pagina, nomes: parseProfessores(pagina) };
     };
     try {
       let r = await ler(paginaAtual).catch(() => undefined);
-      if (!r?.nomes.length) r = await ler(await s.client.abrirTurma(await s.client.portalDiscente(), nome));
+      if (!r?.nomes.length) r = await ler(await reabrir());
       if (!r.nomes.length) return undefined;
       const atual = s.extras.get(turmaId);
       guardarExtras(s, turmaId, { ...(atual && Date.now() - atual.at < CACHE_EXTRAS ? atual.dados : {}), participantes: parseParticipantes(r.pagina) });
@@ -184,37 +237,77 @@ export async function criarApp() {
     }
   }
 
-  /** Frequência, AV1..AV3, andamento, postagens e professores: exigem abrir cada turma virtual. */
-  app.get('/detalhes', async (req) => {
+  /** Abre cada turma e lê frequência, AV1..AV3, andamento, postagens e professores (uma turma por vez). */
+  async function detalhesDe(s: Sessao, refs: RefTurma[]): Promise<DetalheTurma[]> {
+    const out: DetalheTurma[] = [];
+    for (const { turma: t, abrir } of refs) {
+      try {
+        const ava = await abrir();
+        const freqHtml = await s.client.menuTurma(ava, 'Frequência');
+        const notasHtml = await s.client.menuTurma(freqHtml, 'Ver Notas');
+        out.push({
+          turmaId: t.id,
+          professores: await professoresDa(s, t.id, abrir, notasHtml),
+          andamento: parseAndamento(ava) ?? undefined,
+          topicos: parseConteudoTurma(ava),
+          novidades: parseNovidades(ava),
+          frequencia: parseFrequencia(freqHtml) ?? undefined,
+          avaliacoes: parseNotasTurma(notasHtml) ?? undefined,
+        });
+      } catch (e) {
+        app.log.warn({ msg: 'detalhe da turma indisponível', turma: t.id, erro: (e as Error).message });
+        out.push({ turmaId: t.id });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Frequência, AV1..AV3, andamento, postagens e professores: exigem abrir cada turma virtual.
+   * `?semestre=2026.1` faz o mesmo com as turmas de um semestre anterior (cache de 30 min por semestre).
+   */
+  app.get<{ Querystring: { semestre?: string; novo?: string } }>('/detalhes', async (req) => {
     const s = sessao(req.headers.authorization);
     limite(s, 'det', 6, MIN);
+    const sem = req.query.semestre;
+    if (sem !== undefined && (typeof sem !== 'string' || !SEMESTRE.test(sem))) throw new ErroHttp('Semestre inválido', 400);
+
+    if (sem && sem !== s.cache?.dados.aluno.semestre) {
+      const c = s.detSem.get(sem);
+      if (!forcar(req.query) && c && Date.now() - c.at < CACHE_SEMESTRES) return c.dados;
+      let p = s.emVoo.detSem.get(sem);
+      if (!p) {
+        p = serial(s, async () => {
+          const d = await base(s);
+          const doSemestre = (await listarTurmas(s)).filter((x) => x.semestre === sem && x.semestre !== d.aluno.semestre);
+          if (!doSemestre.length) throw new ErroHttp('Semestre não encontrado', 404);
+          const refs = (await Promise.all(doSemestre.map((x) => acharTurma(s, x.turma.id)))).filter((r): r is RefTurma => !!r);
+          return detalhesDe(s, refs);
+        }).then((d) => {
+          s.detSem.set(sem, { dados: d, at: Date.now() });
+          if (s.detSem.size > 8) s.detSem.delete(s.detSem.keys().next().value as string);
+          return d;
+        }).finally(() => { s.emVoo.detSem.delete(sem); });
+        s.emVoo.detSem.set(sem, p);
+      }
+      return p;
+    }
+
     if (!forcar(req.query) && s.det && Date.now() - s.det.at < CACHE_DET) return s.det.dados;
     s.emVoo.det ??= serial(s, async () => {
-      const out: DetalheTurma[] = [];
-      for (const t of (await base(s)).turmas) {
-        try {
-          const ava = await s.client.abrirTurma(await s.client.portalDiscente(), t.nome);
-          const freqHtml = await s.client.menuTurma(ava, 'Frequência');
-          const notasHtml = await s.client.menuTurma(freqHtml, 'Ver Notas');
-          out.push({
-            turmaId: t.id,
-            professores: await professoresDa(s, t.id, t.nome, notasHtml),
-            andamento: parseAndamento(ava) ?? undefined,
-            topicos: parseConteudoTurma(ava),
-            novidades: parseNovidades(ava),
-            frequencia: parseFrequencia(freqHtml) ?? undefined,
-            avaliacoes: parseNotasTurma(notasHtml) ?? undefined,
-          });
-        } catch (e) {
-          app.log.warn({ msg: 'detalhe da turma indisponível', turma: t.id, erro: (e as Error).message });
-          out.push({ turmaId: t.id });
-        }
-      }
-      return out;
+      const turmas = (await base(s)).turmas;
+      return detalhesDe(s, turmas.map((t) => ({ turma: t, abrir: async () => s.client.abrirTurma(await s.client.portalDiscente(), t.nome) })));
     }).then((d) => { s.det = { dados: d, at: Date.now() }; return d; }).finally(() => { s.emVoo.det = undefined; });
     return s.emVoo.det;
   });
 
+  /** Semestres do aluno e as turmas de cada um, para o seletor de semestre do app. */
+  app.get('/semestres', async (req) => {
+    const s = sessao(req.headers.authorization);
+    limite(s, 'sem', 10, MIN);
+    if (s.cache && s.turmas && Date.now() - s.turmas.at < CACHE_SEMESTRES) return agruparSemestres(s.cache.dados, s.turmas.dados);
+    return serial(s, async () => agruparSemestres(await base(s), await listarTurmas(s)));
+  });
 
   const SECOES: Record<SecaoTurma, string> = {
     participantes: 'Participantes', plano: 'Plano de Ensino', avaliacoes: 'Avaliações', noticias: 'Notícias', tarefas: 'Tarefas', programa: 'Visualizar Programa',
@@ -240,23 +333,22 @@ export async function criarApp() {
       const vivo = g && Date.now() - g.at < CACHE_EXTRAS ? g.dados : {};
       return { vivo, faltam: secoes.filter((k) => vivo[k] === undefined) };
     };
-    if (s.cache && !s.cache.dados.turmas.some((t) => t.id === id)) throw new ErroHttp('Turma inválida', 400);
     const antes = emCache();
-    if (s.cache && !antes.faltam.length) return pick(antes.vivo, secoes);
+    if (turmaConhecida(s, id) && !antes.faltam.length) return pick(antes.vivo, secoes);
 
     return serial(s, async () => {
-      const turma = (await base(s)).turmas.find((t) => t.id === id);
-      if (!turma) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno
+      const ref = await acharTurma(s, id);
+      if (!ref) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno
       const { vivo, faltam } = emCache(); // pode ter sido preenchido enquanto esperava na fila
       if (!faltam.length) return pick(vivo, secoes);
 
       const novo: TurmaExtras = { ...vivo };
-      let ava = await s.client.abrirTurma(await s.client.portalDiscente(), turma.nome);
+      let ava = await ref.abrir();
       for (const k of faltam) {
         let html: string;
         try { html = await s.client.menuTurma(ava, SECOES[k]); } catch {
           // o SIGAA às vezes perde a "turma aberta": reabre uma vez e tenta de novo
-          ava = await s.client.abrirTurma(await s.client.portalDiscente(), turma.nome);
+          ava = await ref.abrir();
           html = await s.client.menuTurma(ava, SECOES[k]);
         }
         if (k === 'participantes') novo.participantes = parseParticipantes(html);
@@ -360,9 +452,10 @@ export async function criarApp() {
     downloadsAtivos++;
     try {
       const r = await serial(s, async () => {
-        const nome = (await base(s)).turmas.find((t) => t.id === req.query.turma)?.nome; // só turmas do próprio aluno
-        if (!nome) throw new ErroHttp('Turma inválida', 400);
-        const ava = await s.client.abrirTurma(await s.client.portalDiscente(), nome);
+        const turmaId = req.query.turma;
+        const ref = typeof turmaId === 'string' && /^[a-z0-9-]{1,80}$/.test(turmaId) ? await acharTurma(s, turmaId) : undefined;
+        if (!ref) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno (de qualquer semestre)
+        const ava = await ref.abrir();
         const res = await s.client.baixarArquivo(ava, id);
         const tipo = res.headers.get('content-type') ?? 'application/octet-stream';
         if (/text\/html|xhtml/i.test(tipo)) { await res.body?.cancel().catch(() => {}); throw new ErroHttp('Arquivo indisponível no SIGAA', 404); }

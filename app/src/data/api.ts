@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Dados, DadosPessoais, DetalheTurma, TurmaExtras } from './types';
-import { mock, mockDetalhes, mockExtras, mockPerfil } from './mock';
+import { Dados, DetalheTurma, Semestres, TurmaExtras } from './types';
+import { mock, mockDetalhes, mockDetalhesAnteriores, mockExtras, mockSemestres } from './mock';
 
 // Defina em .env: EXPO_PUBLIC_API_URL=https://api.exemplo.com  (sem ela, o app roda em modo demonstração)
 const BRUTA: string | undefined = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
@@ -129,8 +129,16 @@ export async function carregarExtras(turmaId: string): Promise<TurmaExtras> {
   return (await chamar(`/turma?id=${encodeURIComponent(turmaId)}&secoes=plano,programa`, {}, 60_000)) as TurmaExtras;
 }
 
-/** "Meus Dados Pessoais" (CPF/RG já chegam mascarados). */
-export async function carregarPerfil(): Promise<DadosPessoais> {
-  if (!API_URL) return mockPerfil;
-  return (await chamar('/perfil', {}, 40_000)) as DadosPessoais;
+
+/** Semestres do aluno (atual e anteriores) com as turmas de cada um, para o seletor de semestre. */
+export async function carregarSemestres(): Promise<Semestres> {
+  if (!API_URL) return mockSemestres;
+  return (await chamar('/semestres', {}, 60_000)) as Semestres;
+}
+
+/** Postagens, frequência e professores das turmas de um semestre anterior (o servidor abre cada turma; demora um pouco). */
+export async function carregarDetalhesSemestre(semestre: string, novo = false): Promise<DetalheTurma[]> {
+  if (!API_URL) return mockDetalhesAnteriores.filter((d) => mockSemestres.semestres.find((s) => s.semestre === semestre)?.turmas.some((t) => t.id === d.turmaId));
+  const q = `semestre=${encodeURIComponent(semestre)}${novo ? '&novo=1' : ''}`;
+  return (await chamar(`/detalhes?${q}`, {}, 100_000)) as DetalheTurma[];
 }

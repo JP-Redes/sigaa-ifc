@@ -65,7 +65,14 @@ const PAGINAS_AVA: Record<string, string> = {
   'Participantes': '<fieldset><legend>Docentes (1)</legend></fieldset><table class="participantes"><tr><td></td><td><strong>PROF FULANO</strong><br>Departamento: CAMPUS SOMBRIO Usuário: fulano</td></tr></table>',
   'Plano de Ensino': '<table><tr><th>Metodologia</th><td>Aulas práticas</td></tr></table>',
 };
-const pedidos = { abrirTurma: 0, ava: 0 };
+const pedidos = { abrirTurma: 0, ava: 0, abrirAntiga: 0 };
+const TURMAS_ANTERIORES = `<html><body><form id="j_id_jsp_9_2" action="/sigaa/portais/discente/turmas.jsf"><input type="hidden" name="javax.faces.ViewState" value="j_id3"></form>
+<table class="listagem"><tr><th>Disciplina</th><th>Turma</th><th>CH Total</th><th>Horário</th><th></th></tr>
+<tr><td class="periodo" colspan="6">2026.2</td></tr>
+<tr><td>RCC0001 - REDES DE COMPUTADORES</td><td>01</td><td>60h</td><td>3N12 (01/08/2026 - 01/12/2026)</td><td><a href="#" title="Acessar Turma Virtual" onclick="jsfcljs(document.getElementById('j_id_jsp_9_2'),{'j_id_jsp_9_2:x':'j_id_jsp_9_2:x','frontEndIdTurma':'AAAA1111','inciadoPelaBusca':'true'},'');return false">&gt;</a></td></tr>
+<tr><td class="periodo" colspan="6">2026.1</td></tr>
+<tr><td>RCC0002 - BANCO DE DADOS</td><td>01</td><td>60h</td><td>4N1234 (19/02/2026 - 29/05/2026)</td><td><a href="#" title="Acessar Turma Virtual" onclick="jsfcljs(document.getElementById('j_id_jsp_9_2'),{'j_id_jsp_9_2:x':'j_id_jsp_9_2:x','frontEndIdTurma':'BBBB2222','inciadoPelaBusca':'true'},'');return false">&gt;</a></td></tr>
+</table></body></html>`;
 let fake: http.Server; let png: Buffer; let app: Awaited<ReturnType<typeof import('./app.js').criarApp>>;
 before(async () => {
   // "foto" grande, como as do SIGAA (ruído não comprime bem)
@@ -92,7 +99,15 @@ before(async () => {
           return;
         }
         res.setHeader('content-type', 'text/html; charset=iso-8859-1');
-        res.end(`<html><body>Menu Discente<form id="form_turma" action="/sigaa/portais/discente/discente.jsf"></form><table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('form_turma'),{'abrir':'redes'},'');">REDES DE COMPUTADORES</a></td><td>Sala 5</td><td>3N12 (01/08/2026 - 01/12/2026)</td></tr></table><form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        res.end(`<html><body>Menu Discente Semestre atual: 2026.2<form id="form_turma" action="/sigaa/portais/discente/discente.jsf"></form><table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('form_turma'),{'abrir':'redes'},'');">REDES DE COMPUTADORES</a></td><td>Sala 5</td><td>3N12 (01/08/2026 - 01/12/2026)</td></tr></table><form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        return;
+      }
+      if (req.url?.startsWith('/sigaa/portais/discente/turmas.jsf')) {
+        res.setHeader('content-type', 'text/html; charset=iso-8859-1');
+        if (req.method === 'POST' && new URLSearchParams(corpo).get('frontEndIdTurma') === 'BBBB2222') {
+          pedidos.abrirAntiga++;
+          res.end(Buffer.from(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}<div><h3>1. Modelagem (19/02/2026 - 19/02/2026)</h3></div></body></html>`, 'latin1'));
+        } else res.end(Buffer.from(TURMAS_ANTERIORES, 'latin1'));
         return;
       }
       if (req.url?.startsWith('/sigaa/ava/index.jsf')) {
@@ -270,4 +285,35 @@ test('API: /detalhes abre cada turma uma vez só e /turma reaproveita os partici
   const plano = await app.inject({ method: 'GET', url: `/turma?id=${turma.id}&secoes=plano`, headers: h });
   assert.equal(plano.json().plano.metodologia, 'Aulas práticas');
   assert.equal((await app.inject({ method: 'GET', url: '/turma?id=outra-turma&secoes=plano', headers: h })).statusCode, 400);
+});
+
+test('API: /semestres lista o semestre atual e os anteriores; turma antiga abre pela página de turmas anteriores', async () => {
+  const { token } = (await login('quem.ve.antigas', 'certa', '9.9.9.2')).json();
+  const h = { authorization: `Bearer ${token}` };
+  const r = await app.inject({ method: 'GET', url: '/semestres', headers: h });
+  assert.equal(r.statusCode, 200);
+  const { atual, semestres } = r.json();
+  assert.equal(atual, '2026.2');
+  assert.deepEqual(semestres.map((x: { semestre: string }) => x.semestre), ['2026.2', '2026.1']);
+  assert.equal(semestres[0].turmas[0].id, 'redes-de-computadores', 'semestre atual usa as turmas do portal (mesmos ids)');
+  const antiga = semestres[1].turmas[0];
+  assert.equal(antiga.id, 'banco-de-dados-2026-1');
+  assert.equal(JSON.stringify(r.json()).includes('BBBB2222'), false, 'o link interno do SIGAA não vai para o app');
+
+  pedidos.abrirAntiga = 0;
+  const det = await app.inject({ method: 'GET', url: '/detalhes?semestre=2026.1', headers: h });
+  assert.equal(det.statusCode, 200);
+  assert.deepEqual(det.json().map((d: { turmaId: string }) => d.turmaId), ['banco-de-dados-2026-1']);
+  assert.deepEqual(det.json()[0].professores, ['PROF FULANO']);
+  assert.equal(det.json()[0].topicos[0].titulo, 'Modelagem');
+  assert.equal(pedidos.abrirAntiga, 1);
+
+  const plano = await app.inject({ method: 'GET', url: `/turma?id=${antiga.id}&secoes=plano`, headers: h });
+  assert.equal(plano.statusCode, 200);
+  assert.equal(plano.json().plano.metodologia, 'Aulas práticas');
+
+  for (const url of ['/detalhes?semestre=2026', '/detalhes?semestre=../x', '/turma?id=banco-de-dados-2025-1&secoes=plano'])
+    assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
+  assert.equal((await app.inject({ method: 'GET', url: '/detalhes?semestre=2019.1', headers: h })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'GET', url: '/semestres' })).statusCode, 401);
 });
