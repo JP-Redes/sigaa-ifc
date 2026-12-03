@@ -22,3 +22,6 @@ export const IconChart = ({ color, size = 22 }: P) => (
 export const IconCalendar = ({ color, size = 22 }: P) => (
   <Svg {...base(color, size)}><Rect x="3" y="5" width="18" height="16" rx="3" /><Path d="M3 10h18" /><Path d="M8 3v4" /><Path d="M16 3v4" /></Svg>
 );
+export const IconClock = ({ color, size = 22 }: P) => (
+  <Svg {...base(color, size)}><Circle cx="12" cy="12" r="9" /><Path d="M12 7v5l3 2" /></Svg>
+);

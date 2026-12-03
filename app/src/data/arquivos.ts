@@ -69,13 +69,18 @@ export async function abrir(it: ItemTopico, turmaId: string): Promise<Visual | n
   const e = ext(it.titulo);
   if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(e)) return { uri, tipo: 'imagem', titulo: it.titulo };
   if (['mp4', 'mov', 'webm', 'm4v'].includes(e)) return { uri, tipo: 'video', titulo: it.titulo };
+  await abrirArquivoLocal(uri, it.titulo);
+  return null;
+}
+
+/** Abre um arquivo já no aparelho: leitor do celular no Android; senão, a folha de compartilhamento. */
+export async function abrirArquivoLocal(uri: string, titulo: string) {
   if (Platform.OS === 'android') {
     try {
       const data = await FileSystem.getContentUriAsync(uri);
-      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data, flags: 1, type: MIME[e] ?? '*/*' });
-      return null;
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data, flags: 1, type: MIME[ext(titulo)] ?? '*/*' });
+      return;
     } catch { /* sem app para abrir: cai na folha de compartilhamento */ }
   }
-  await compartilhar(uri, it.titulo);
-  return null;
+  await compartilhar(uri, titulo);
 }
