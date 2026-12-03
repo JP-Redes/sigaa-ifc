@@ -11,6 +11,16 @@ const KEY = 'sigaa_token';
 const GUARDA: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
 export class SessaoExpirada extends Error {}
+/** Erro já traduzido para o aluno: pode ser mostrado como está. */
+export class ErroApi extends Error {}
+
+const porStatus = (st: number): string => {
+  if (st === 429) return 'Muitas tentativas seguidas. Aguarde um minuto e tente de novo.';
+  if (st === 502 || st === 503 || st === 504) return 'O servidor do app está fora do ar ou reiniciando. Tente de novo em alguns minutos.';
+  if (st === 403) return 'Acesso não permitido para este usuário.';
+  if (st >= 500) return 'O SIGAA ou o servidor do app teve um problema. Tente de novo daqui a pouco.';
+  return 'Não foi possível concluir a ação. Tente de novo.';
+};
 
 export const temApi = () => !!API_URL;
 export const lerToken = () => SecureStore.getItemAsync(KEY);
@@ -26,12 +36,13 @@ export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30
     });
     if (res.status === 401 && path !== '/login') { await SecureStore.deleteItemAsync(KEY); throw new SessaoExpirada(); }
     const corpo = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(typeof corpo?.erro === 'string' ? corpo.erro.slice(0, 200) : `Erro ${res.status}`);
+    if (!res.ok) throw new ErroApi(res.status < 500 && res.status !== 429 && typeof corpo?.erro === 'string' ? corpo.erro.slice(0, 200) : porStatus(res.status));
     return corpo;
   } catch (e) {
-    if ((e as Error).name === 'AbortError') throw new Error('O servidor demorou para responder. Tente novamente.');
-    if (e instanceof TypeError) throw new Error('Sem conexão com o servidor.');
-    throw e;
+    if (e instanceof SessaoExpirada || e instanceof ErroApi) throw e;
+    const m = String((e as Error)?.message ?? '');
+    if ((e as Error)?.name === 'AbortError' || /cancel|abort|timeout/i.test(m)) throw new ErroApi('O SIGAA está demorando para responder. Tente de novo em instantes.');
+    throw new ErroApi('Não foi possível falar com o servidor. Verifique sua internet e tente de novo.');
   } finally { clearTimeout(timer); }
 }
 
