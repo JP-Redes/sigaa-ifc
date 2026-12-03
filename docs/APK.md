@@ -1,48 +1,66 @@
-# Gerar o APK (Android) com o EAS Build
+# Gerar o APK (Android)
 
-O Expo Go serve para desenvolver, não para distribuir. Para a turma, gere um APK com o EAS Build (a Expo compila na nuvem; você não precisa do Android Studio).
+O APK oficial é compilado pelo **GitHub Actions** (workflow [`android-apk.yml`](../.github/workflows/android-apk.yml)): ao publicar uma tag `v*`, ele gera o APK e anexa na Release. Também dá para rodar à mão na aba **Actions → Compilar APK → Run workflow** (o APK fica nos artefatos da execução).
 
-## 1. Uma vez só
-1. Crie uma conta gratuita em <https://expo.dev>. O plano gratuito tem limite mensal de builds (confira no site).
-2. Instale e entre:
-   ```bash
-   npm install -g eas-cli
-   eas login
-   ```
-3. Dentro da pasta `app/`:
-   ```bash
-   npm ci
-   eas init          # cria o projeto na Expo e grava o projectId no app.json
-   ```
-4. Em `app.json`, troque `me.jpdev.sigaaifc` (campos `android.package` e `ios.bundleIdentifier`) por um identificador seu, no formato `br.com.seudominio.sigaaifc`. Depois do primeiro build publicado, **não troque mais** (é a identidade do app).
+O Expo Go serve para desenvolver, não para distribuir.
 
-## 2. Endereço da API (não vai no repositório)
-O endereço é configurado como variável do EAS, e não no código:
+## 1. Chave de assinatura (uma vez só)
+
+Todo APK precisa ser assinado. O Android só aceita uma atualização por cima do app instalado se ela vier **assinada com a mesma chave**, e é isso que impede alguém de distribuir um "SIGAA IFC" falso que instala por cima do verdadeiro.
+
+> Por padrão, o `expo prebuild` assina o release com a chave de debug do modelo do Expo, que é **pública** (igual em todos os projetos, senha `android`). O plugin [`app/plugins/assinatura-android.js`](../app/plugins/assinatura-android.js) troca isso pela chave do projeto, e o workflow **falha** se a chave não estiver configurada e confere a assinatura antes de publicar.
+
+Na sua máquina (precisa do Java; o `keytool` vem junto):
+
 ```bash
-eas env:create        # responda: nome EXPO_PUBLIC_API_URL, valor https://sua-api, visibilidade plaintext
+keytool -genkeypair -v -storetype PKCS12 -keystore sigaa-ifc.keystore \
+  -alias sigaa-ifc -keyalg RSA -keysize 4096 -validity 10000
 ```
-Crie para os ambientes `preview` e `production`. O comando também aceita flags (`--name`, `--value`, `--environment`, `--visibility`); veja `eas env:create --help` na sua versão.
-Lembrete: `EXPO_PUBLIC_*` fica embutido no app, então só coloque o endereço público da API.
 
-## 3. Gerar o APK
+Use uma senha forte. No formato PKCS12 a senha da chave é a mesma do arquivo.
+
+Cadastre os secrets do repositório (Settings → Secrets and variables → Actions → *New repository secret*), ou pelo `gh`:
+
 ```bash
-eas build --platform android --profile preview
+base64 -w0 sigaa-ifc.keystore | gh secret set ANDROID_KEYSTORE_BASE64   # no macOS: base64 -i sigaa-ifc.keystore
+gh secret set ANDROID_KEYSTORE_PASSWORD      # cola a senha
+gh secret set ANDROID_KEY_ALIAS --body sigaa-ifc
 ```
-Leva alguns minutos (pode haver fila no plano gratuito). No fim o terminal mostra um link e um QR code com o `.apk`.
+
+`ANDROID_KEY_PASSWORD` é opcional (se não existir, usa a mesma senha do arquivo).
+
+**Guarde o `sigaa-ifc.keystore` e a senha num lugar seguro fora do repositório** (gerenciador de senhas, pendrive). Se perder a chave, nenhum APK novo instala por cima: todo mundo vai precisar desinstalar e instalar de novo. Nunca faça commit dela (o `.gitignore` já ignora `*.keystore`, `*.jks` e `*.b64`).
+
+### Quem instalou uma versão antiga
+As versões até a v0.2.0 saíram com a chave de debug. Como a chave mudou, o primeiro APK assinado com a chave do projeto **não instala por cima**: peça para a turma **desinstalar a versão antiga uma vez** e instalar a nova. Depois disso as atualizações instalam por cima normalmente.
+
+## 2. Endereço da API (não vai no código)
+
+Em Settings → Secrets and variables → Actions → aba **Variables**, crie a variável `API_URL` com o endereço público da API (`https://...`). Ela vira `EXPO_PUBLIC_API_URL` e fica embutida no app, então coloque só o endereço público.
+
+## 3. Gerar uma versão
+
+1. Atualize `version` em [`app/app.json`](../app/app.json) (é o número que aparece para o aluno).
+2. Crie e envie a tag:
+   ```bash
+   git tag v0.3.0 && git push origin v0.3.0
+   ```
+3. O workflow compila, confere a assinatura e publica o `.apk` na Release da tag.
+
+O `versionCode` (número interno que o Android usa para aceitar a atualização) é o número da execução do workflow, então cada APK novo é sempre maior que o anterior.
 
 ## 4. Instalar e compartilhar
-- Abra o link no celular Android, baixe e instale (permita "instalar apps desconhecidos" para o navegador).
-- Para a turma, compartilhe o link do build (a página da Expo permite baixar o APK).
+- Mande o link da Release. No celular: baixar e instalar (permitir "instalar apps desconhecidos" para o navegador).
 - O Google Play Protect pode avisar que o app não vem da Play Store: é esperado em APK distribuído fora da loja.
-
-## 5. Atualizar
-Faça as mudanças, rode o mesmo comando de build e envie o novo link. O `autoIncrement` já aumenta o `versionCode`, então o celular aceita a instalação por cima.
+- **Divulgue só o link da Release oficial.** APK repassado de mão em mão (WhatsApp, Drive de terceiros) pode ter sido trocado.
 
 ## iPhone
 Distribuir para iPhone exige conta Apple Developer paga. Sem ela, só Android.
 
+## Alternativa: EAS Build (nuvem da Expo)
+Também funciona com `eas build --platform android --profile preview` (configuração em [`app/eas.json`](../app/eas.json)). O EAS gera e guarda a própria chave de assinatura, que é **diferente** da usada pelo GitHub Actions: escolha um dos dois caminhos e mantenha, senão as versões não instalam uma por cima da outra.
+
 ## Antes de divulgar
 - Faça login, troque o tema, abra um PDF e um vídeo no APK instalado (não no Expo Go).
 - Leia [`SEGURANCA.md`](SEGURANCA.md): o aluno entrega a senha do SIGAA ao servidor de quem hospeda a API, e vale avisar a TI do IFC.
-- O app segue com tema claro como padrão e a pessoa troca no Perfil (a escolha fica salva).
 - Opcional, para mais segurança: verificação do certificado do servidor (certificate pinning), possível só em build próprio.
