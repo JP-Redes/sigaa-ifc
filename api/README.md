@@ -8,8 +8,11 @@ Node 22+, Fastify 5, cheerio. Faz login no SIGAA, lê portal, notas, turma virtu
 | `POST /login` | `{usuario, senha}` → `{token}` (a senha não é guardada) |
 | `GET /me` | aluno (com `foto`), turmas, tarefas e histórico de notas |
 | `GET /detalhes` | por turma: frequência, avaliações, andamento, postagens e professores |
-| `GET /turma?id=…&secoes=…` | conteúdo da turma sob demanda, em cache de 10 min: `participantes` (docentes e colegas com foto, curso, matrícula e e-mail), `plano` (metodologia, atendimento, cronograma, avaliações, referências), `avaliacoes` (datas), `noticias`, `tarefas`. Padrão: `participantes,plano`; pedir só o necessário é mais rápido (cada seção é uma ida ao SIGAA) |
+| `GET /turma?id=…&secoes=…` | conteúdo da turma sob demanda, em cache de 10 min: `participantes` (docentes e colegas com foto, curso, matrícula e e-mail), `plano` (metodologia, atendimento, cronograma, avaliações, referências), `avaliacoes` (datas), `noticias`, `tarefas`, `programa` (ementa, objetivos e conteúdo). Padrão: `participantes,plano`; pedir só o necessário é mais rápido (cada seção é uma ida ao SIGAA) |
 | `GET /foto?id=…&key=…` | foto de perfil em miniatura (160×160 JPEG, ~6 KB; o original do SIGAA tem ~700 KB), vinda dos campos `foto` de `/me` e `/turma`; cache no servidor e `cache-control: private, max-age=86400` |
+| `GET /perfil` | "Meus Dados Pessoais" em seções (CPF, RG e similares saem mascarados, só os 2 últimos dígitos) |
+| `GET /documento?tipo=vinculo\|frequencia` | Declaração de Vínculo e Atestado de Frequência em PDF (repassado do SIGAA) |
+| `GET /documento?tipo=comprovante` | Comprovante de Matrícula como `{html}` limpo (sem scripts nem links), para o app imprimir em PDF no aparelho. O Histórico Escolar o IFC bloqueia para alunos |
 | `GET /arquivo?id=…&turma=…` | baixa um material da turma |
 | `POST /logout` | encerra a sessão |
 | `GET /health` | verificação de saúde |

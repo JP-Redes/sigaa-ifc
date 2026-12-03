@@ -65,6 +65,20 @@ before(async () => {
     req.on('data', (c) => { corpo += c; });
     req.on('end', () => {
       if (req.url?.startsWith('/shared/verFoto')) { res.setHeader('content-type', 'image/png'); res.end(png); return; }
+      if (req.url?.startsWith('/sigaa/portais/discente/discente.jsf')) {
+        if (req.method === 'POST') {
+          const acao = new URLSearchParams(corpo).get('jscook_action') ?? '';
+          if (acao.includes('declaracaoVinculo')) { res.setHeader('content-type', 'application/pdf'); res.end(Buffer.from('%PDF-1.4 fictício')); return; }
+          res.setHeader('content-type', 'text/html; charset=iso-8859-1');
+          if (acao.includes('matriculaGraduacao')) {
+            res.end(Buffer.from('<html><head><style>h3{color:red} body{background:url(http://x/y.png)}</style><script>roubar()</script></head><body onload="x()"><div id="conteudo"><h3>Comprovante de Solicitação de Matrícula N° 1</h3><a href="javascript:x()">link</a><img src="/a.png"><table><tr><td>Discente: MARIA SOUZA LIMA</td></tr></table></div></body></html>', 'latin1'));
+          } else res.end(Buffer.from('<div id="painel-erros"><ul><li>Usuário não autorizado a realizar esta operação.</li></ul></div>', 'latin1'));
+          return;
+        }
+        res.setHeader('content-type', 'text/html; charset=iso-8859-1');
+        res.end(`<html><body>Menu Discente<form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        return;
+      }
       res.setHeader('content-type', 'text/html; charset=utf-8');
       if (req.url?.startsWith('/sigaa/logar.do')) {
         res.end(new URLSearchParams(corpo).get('user.senha') === 'certa' ? '<a>Sair</a> portais' : 'Usuário e/ou senha inválidos');
@@ -165,4 +179,35 @@ test('API: /foto devolve miniatura leve, em cache e com cabeçalho de cache do a
   const de2 = await app.inject({ method: 'GET', url, headers: h });
   assert.equal(de2.statusCode, 200);
   assert.deepEqual(de2.rawPayload, r.rawPayload);
+});
+
+test('API: /perfil e /documento exigem sessão e validam o tipo', async () => {
+  assert.equal((await app.inject({ method: 'GET', url: '/perfil' })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'GET', url: '/documento?tipo=vinculo' })).statusCode, 401);
+  const { token } = (await login('quem.pede.doc', 'certa', '8.8.8.8')).json();
+  const h = { authorization: `Bearer ${token}` };
+  for (const url of ['/documento', '/documento?tipo=historico', '/documento?tipo=../x', '/documento?tipo=__proto__', '/documento?tipo=constructor']) {
+    assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
+  }
+});
+
+test('API: documentos do portal — PDF repassado, comprovante sanitizado, recusa do SIGAA vira erro claro', async () => {
+  const { token } = (await login('quem.baixa.doc', 'certa', '8.8.4.4')).json();
+  const h = { authorization: `Bearer ${token}` };
+  const pdf = await app.inject({ method: 'GET', url: '/documento?tipo=vinculo', headers: h });
+  assert.equal(pdf.statusCode, 200);
+  assert.equal(pdf.headers['content-type'], 'application/pdf');
+  assert.match(String(pdf.headers['content-disposition']), /attachment; filename="declaracao-de-vinculo\.pdf"/);
+  assert.ok(pdf.rawPayload.subarray(0, 5).toString() === '%PDF-');
+
+  const comp = await app.inject({ method: 'GET', url: '/documento?tipo=comprovante', headers: h });
+  assert.equal(comp.statusCode, 200);
+  const { html } = comp.json();
+  assert.match(html, /Comprovante de Solicita/);
+  assert.match(html, /MARIA SOUZA LIMA/);
+  assert.doesNotMatch(html, /roubar|<script|onload|javascript:|<img|http:\/\/x/i);
+
+  const negado = await app.inject({ method: 'GET', url: '/documento?tipo=frequencia', headers: h });
+  assert.equal(negado.statusCode, 403);
+  assert.match(negado.json().erro, /não autorizado/i);
 });

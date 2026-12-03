@@ -11,7 +11,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/parse.test.ts src/parse-turma.test.ts src/seguranca.test.ts",
+    "test": "tsx --test src/parse.test.ts src/parse-turma.test.ts src/parse-docs.test.ts src/seguranca.test.ts",
     "debug:html": "tsx src/debug.ts"
   },
   "dependencies": {

@@ -77,9 +77,14 @@ export class SigaaClient {
    * "Consultar Minhas Notas" é um item do menu JSF: o navegador faz POST no formulário do menu
    * com jscook_action apontando para #{relatorioNotasAluno.gerarRelatorio} (observado no portal real).
    */
-  async notasHtml(portalHtml: string): Promise<string> {
-    const acao = portalHtml.match(/menu_form_menu_discente_[A-Za-z0-9_]+_menu:A\]#\{\s*relatorioNotasAluno\.gerarRelatorio\s*\}/)?.[0];
-    if (!acao) throw new SigaaError('Item de notas não encontrado no menu');
+  /**
+   * Itens do menu do portal (Ensino, Relatórios…) são POSTs no formulário do menu com jscook_action apontando
+   * para um bean JSF, ex.: #{relatorioNotasAluno.gerarRelatorio} (observado no portal real).
+   */
+  async acaoMenu(portalHtml: string, bean: string): Promise<Response> {
+    const re = new RegExp(`menu_form_menu_discente_[A-Za-z0-9_]+_menu:A\\]#\\{\\s*${bean.replace('.', '\\.')}\\s*\\}`);
+    const acao = portalHtml.match(re)?.[0];
+    if (!acao) throw new SigaaError('Item não encontrado no menu do SIGAA', 404);
     const $ = cheerio.load(portalHtml);
     const form = $('input[name="menu:form_menu_discente"]').first().closest('form');
     if (!form.length) throw new SigaaError('Formulário do menu não encontrado');
@@ -87,9 +92,22 @@ export class SigaaClient {
     form.find('input[type="hidden"]').each((_, e) => { body.set($(e).attr('name') ?? '', $(e).attr('value') ?? ''); });
     body.set('jscook_action', acao);
     const alvo = new URL(form.attr('action') ?? '/sigaa/portais/discente/discente.jsf', BASE + '/sigaa/portais/discente/discente.jsf');
-    const res = await this.req(alvo.toString(), { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
-    return texto(res);
+    return this.req(alvo.toString(), { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   }
+
+  async notasHtml(portalHtml: string): Promise<string> {
+    return texto(await this.acaoMenu(portalHtml, 'relatorioNotasAluno.gerarRelatorio'));
+  }
+
+  /** "Meus Dados Pessoais" é um link jsfcljs do portal. */
+  async dadosPessoaisHtml(portalHtml: string): Promise<string> {
+    const $ = cheerio.load(portalHtml);
+    const a = $('a').filter((_, e) => $(e).text().replace(/\s+/g, ' ').trim() === 'Meus Dados Pessoais').first();
+    const onclick = a.attr('onclick');
+    if (!onclick) throw new SigaaError('Link de dados pessoais não encontrado', 404);
+    return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
+  }
+
   /**
    * Os links do SIGAA são "jsfcljs(form, {campo: valor}, '')": o navegador envia o formulário com
    * os campos escondidos mais esse par. Reproduzimos exatamente isso.
