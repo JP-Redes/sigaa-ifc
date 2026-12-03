@@ -57,3 +57,10 @@ test('sanitizar relatório: sem scripts, imagens, links, formulários nem url() 
   assert.match(out, /color:red/);
   assert.doesNotMatch(out, /roubar|onload|onclick|javascript:|<img|<form|<input|<iframe|<link|@import|http:\/\/x|fora/i);
 });
+
+test('sanitizar relatório: atributos que carregam recursos externos também saem', () => {
+  const out = sanitizarRelatorio(`<html><body><div id="conteudo"><table background="http://x/fundo.png"><tr><td style="color:blue;background:url(http://x/rastreio.png)">Matrícula</td></tr></table><img srcset="http://x/a.png 2x"></div></body></html>`);
+  assert.match(out, /Matrícula/);
+  assert.match(out, /color:blue/);
+  assert.doesNotMatch(out, /http:\/\/x|background="/i);
+});

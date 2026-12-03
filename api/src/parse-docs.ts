@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
+import { limpa } from './util.js';
 import type { DadosPessoais, Programa, SecaoPerfil } from './types.js';
 
-const limpa = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** Texto com quebras de linha preservadas (<br>, <p>, <li>), sem espaços sobrando. */
 function comQuebras($: cheerio.CheerioAPI, el: ReturnType<cheerio.CheerioAPI>): string {
@@ -12,7 +12,7 @@ function comQuebras($: cheerio.CheerioAPI, el: ReturnType<cheerio.CheerioAPI>): 
 }
 
 const DOCUMENTO = /^(cpf|rg|t[íi]tulo de eleitor|certificado militar|passaporte|n[úu]mero do documento)/i;
-/** Mantém só os 2 últimos dígitos: 123.456.789-20 -> ***.***.***-20 */
+/** Mantém só os 2 últimos dígitos, sem a pontuação: 123.456.789-20 -> *********20 */
 export function mascarar(valor: string): string {
   const d = valor.replace(/\D/g, '');
   if (d.length < 4) return valor;
@@ -67,16 +67,22 @@ export function parsePrograma(html: string): Programa {
  * Relatórios do SIGAA (comprovante etc.) viram HTML autônomo para o app imprimir em PDF no aparelho:
  * sem scripts, formulários, imagens, links ou referências externas.
  */
+/** CSS sem nada que busque recurso de fora (imagens, fontes, outras folhas de estilo). */
+const semRecursos = (css: string) => css.replace(/@import[^;]*;?/gi, '').replace(/url\s*\([^)]*\)/gi, 'none').replace(/expression\s*\(/gi, '(');
+
 export function sanitizarRelatorio(html: string): string {
   const $ = cheerio.load(html);
   $('script, link, iframe, frame, object, embed, form, noscript, base, meta, img, svg, video, audio, input, button, select, textarea').remove();
   $('*').each((_, e) => {
     const el = $(e);
     for (const nome of Object.keys((e as unknown as { attribs: Record<string, string> }).attribs ?? {})) {
-      if (/^on/i.test(nome) || nome === 'href' || nome === 'src' || nome === 'action' || nome === 'formaction') el.removeAttr(nome);
+      // on*, links e atributos que carregam recursos externos (background, srcset, poster, xlink:href…)
+      if (/^on/i.test(nome) || /^(href|src|srcset|action|formaction|background|poster|lowsrc|dynsrc|data|xlink:href|ping)$/i.test(nome)) el.removeAttr(nome);
     }
+    const estilo = el.attr('style');
+    if (estilo && /url\s*\(|expression\s*\(|@import/i.test(estilo)) el.attr('style', semRecursos(estilo));
   });
-  const estilos = $('style').map((_, s) => $(s).text().replace(/@import[^;]*;?/gi, '').replace(/url\([^)]*\)/gi, 'none')).get().join('\n');
+  const estilos = $('style').map((_, s) => semRecursos($(s).text())).get().join('\n').replace(/<\/style/gi, '');
   $('style').remove();
   const corpo = ($('#conteudo').length ? $('#conteudo') : $('body')).html() ?? '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:12px;color:#000}table{border-collapse:collapse;width:100%}${estilos}</style></head><body>${corpo}</body></html>`;

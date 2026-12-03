@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Dados, DadosPessoais, DetalheTurma, TurmaExtras } from './types';
 import { mock, mockDetalhes, mockExtras, mockPerfil } from './mock';
 
@@ -32,7 +33,8 @@ export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30
   try {
     const res = await fetch(`${API_URL}${path}`, {
       ...init, signal: ctl.signal,
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.headers as object) },
+      // content-type só quando há corpo: um POST vazio com "application/json" é recusado pelo servidor
+      headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.headers as object) },
     });
     if (res.status === 401 && path !== '/login') { await SecureStore.deleteItemAsync(KEY); throw new SessaoExpirada(); }
     const corpo = await res.json().catch(() => ({}));
@@ -46,28 +48,79 @@ export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30
   } finally { clearTimeout(timer); }
 }
 
+// ---- Cópia local dos últimos dados: o app abre na hora com eles e atualiza por trás ----
+// Fica na pasta privada do app (sem backup: allowBackup=false) e é apagada ao sair.
+const LOCAL = `${FileSystem.documentDirectory ?? ''}ultimos-dados.json`;
+type Local = { v: 1; dono: string; dados?: Dados; detalhes?: DetalheTurma[] };
+const DONO = 'sigaa_dono';
+let local: Local | null = null;
+
+export async function lerLocal(): Promise<Local | null> {
+  if (!API_URL) return null;
+  try {
+    const info = await FileSystem.getInfoAsync(LOCAL);
+    if (!info.exists || (info.size ?? 0) > 2_000_000) return null;
+    const l = JSON.parse(await FileSystem.readAsStringAsync(LOCAL)) as Local;
+    if (l?.v !== 1 || l.dono !== ((await SecureStore.getItemAsync(DONO)) ?? '')) return null; // de outro usuário: ignora
+    local = l;
+    return l;
+  } catch { return null; }
+}
+
+let gravando: Promise<void> = Promise.resolve();
+/** Uma gravação de cada vez (dados e detalhes chegam quase juntos e usam o mesmo arquivo). */
+function guardarLocal(parte: Pick<Local, 'dados'> | Pick<Local, 'detalhes'>) {
+  gravando = gravando.then(() => gravarLocal(parte));
+  return gravando;
+}
+async function gravarLocal(parte: Pick<Local, 'dados'> | Pick<Local, 'detalhes'>) {
+  try {
+    const dono = (await SecureStore.getItemAsync(DONO)) ?? '';
+    local = { ...(local?.dono === dono ? local : {}), ...parte, v: 1, dono };
+    const tmp = `${LOCAL}.tmp`;
+    await FileSystem.writeAsStringAsync(tmp, JSON.stringify(local));
+    await FileSystem.deleteAsync(LOCAL, { idempotent: true });
+    await FileSystem.moveAsync({ from: tmp, to: LOCAL });
+  } catch { /* é só uma cópia para abrir mais rápido */ }
+}
+
+async function apagarLocal() {
+  await gravando; // não deixa uma gravação pendente recriar o arquivo depois de apagado
+  local = null;
+  await FileSystem.deleteAsync(LOCAL, { idempotent: true }).catch(() => {});
+}
+
 /** A senha vai só nesta chamada e nunca é guardada; só o token da sessão fica no cofre do aparelho. */
 export async function entrar(usuario: string, senha: string): Promise<void> {
   if (!API_URL) return; // modo demonstração: nada é enviado a lugar nenhum
   const { token } = await chamar('/login', { method: 'POST', body: JSON.stringify({ usuario, senha }) });
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new Error('Resposta inesperada do servidor.');
   await SecureStore.setItemAsync(KEY, token, GUARDA);
+  const dono = usuario.trim().toLowerCase();
+  if ((await SecureStore.getItemAsync(DONO)) !== dono) { await apagarLocal(); await SecureStore.setItemAsync(DONO, dono, GUARDA); }
 }
 
 export async function sair(): Promise<void> {
   if (API_URL) await chamar('/logout', { method: 'POST' }).catch(() => {});
   await SecureStore.deleteItemAsync(KEY);
+  await SecureStore.deleteItemAsync(DONO).catch(() => {});
+  await apagarLocal();
 }
 
-export async function carregarDados(): Promise<Dados> {
+/** `novo`: ignora o cache do servidor (puxar para atualizar). */
+export async function carregarDados(novo = false): Promise<Dados> {
   if (!API_URL) return mock;
-  return (await chamar('/me')) as Dados;
+  const d = (await chamar(novo ? '/me?novo=1' : '/me')) as Dados;
+  guardarLocal({ dados: d });
+  return d;
 }
 
 /** Frequência, AV1..AV3 e andamento por turma (o servidor abre cada turma virtual; pode levar alguns segundos). */
-export async function carregarDetalhes(): Promise<DetalheTurma[]> {
+export async function carregarDetalhes(novo = false): Promise<DetalheTurma[]> {
   if (!API_URL) return mockDetalhes;
-  return (await chamar('/detalhes', {}, 100_000)) as DetalheTurma[];
+  const d = (await chamar(novo ? '/detalhes?novo=1' : '/detalhes', {}, 100_000)) as DetalheTurma[];
+  guardarLocal({ detalhes: d });
+  return d;
 }
 
 /** Plano de ensino e programa (ementa, objetivos, conteúdo) de uma turma; o servidor guarda 10 min em cache. */

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Card, Chip, Row, Title } from '../components/ui';
 import { Dados, DetalheTurma } from '../data/types';
 import { colors, fonts, themed } from '../theme';

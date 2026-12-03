@@ -5,7 +5,8 @@
 **Login e senhas**
 - A senha só existe na memória durante o login no SIGAA: não é gravada, não vai para log e não fica na sessão.
 - Entrada validada: `usuario` e `senha` precisam ser texto, com tamanho e caracteres plausíveis (objetos, listas e lixo são recusados com 400 antes de falar com o SIGAA).
-- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); 20 falhas bloqueiam o IP; no máximo 5 tentativas de login por minuto por IP; no máximo 5 logins simultâneos. Assim a API não serve de ferramenta para adivinhar senhas de outros alunos.
+- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); 50 falhas bloqueiam o IP; no máximo 30 tentativas de login por minuto por IP; no máximo 5 logins simultâneos. Assim a API não serve de ferramenta para adivinhar senhas de outros alunos. Os limites por IP são folgados de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público (ajuste com `MAX_LOGINS_IP` e `MAX_FALHAS_IP`).
+- Quando o SIGAA encerra a sessão dele, a sessão da API é apagada na hora (não fica uma sessão morta na memória).
 - Usuários ficam na memória só como HMAC com chave aleatória por processo.
 - Opcional: `ALLOWED_USERS=ana,bia` libera só esses usuários (bom para a fase de testes com a turma).
 
@@ -31,4 +32,6 @@
 - Token no cofre do aparelho (`SecureStore`, só com aparelho desbloqueado, sem backup). Senha nunca é guardada e o campo é limpo após o login.
 - A URL da API só é aceita com `https://` (HTTP só em desenvolvimento). Timeout nas chamadas, mensagens de erro do servidor limitadas.
 - Links externos só abrem se forem `http(s)`. Arquivos baixados ficam no cache com prefixo próprio e são apagados no logout e após 1 h.
+- Cópia dos últimos dados (para o app abrir na hora) fica na pasta privada do app, é apagada no logout e ignorada se outro usuário entrar no aparelho.
+- APK assinado com a chave do projeto (secrets do GitHub), nunca com a chave de debug pública do Expo: o workflow confere a assinatura antes de publicar. Veja [`APK.md`](APK.md).
 - Android: backup automático desligado.

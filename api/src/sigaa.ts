@@ -1,7 +1,7 @@
 // Cliente do SIGAA: login com cookies e leitura do portal do discente.
 import * as cheerio from 'cheerio';
 import { titulo } from './parse.js';
-const BASE = process.env.SIGAA_BASE ?? 'https://sig.ifc.edu.br';
+import { BASE, decodificar, limpa } from './util.js';
 const UA = 'Mozilla/5.0 (compatible; sigaa-ifc-app/0.1)';
 
 export class SigaaError extends Error {
@@ -24,7 +24,7 @@ export async function lerLimitado(res: Response, max: number): Promise<Buffer> {
   }
   return Buffer.concat(partes);
 }
-const texto = async (res: Response) => (await lerLimitado(res, MAX_HTML)).toString('utf8');
+export const texto = async (res: Response) => decodificar(await lerLimitado(res, MAX_HTML));
 
 export class SigaaClient {
   private jar = new Map<string, string>();
@@ -74,10 +74,6 @@ export class SigaaClient {
     return html;
   }
   /**
-   * "Consultar Minhas Notas" é um item do menu JSF: o navegador faz POST no formulário do menu
-   * com jscook_action apontando para #{relatorioNotasAluno.gerarRelatorio} (observado no portal real).
-   */
-  /**
    * Itens do menu do portal (Ensino, Relatórios…) são POSTs no formulário do menu com jscook_action apontando
    * para um bean JSF, ex.: #{relatorioNotasAluno.gerarRelatorio} (observado no portal real).
    */
@@ -102,7 +98,7 @@ export class SigaaClient {
   /** "Meus Dados Pessoais" é um link jsfcljs do portal. */
   async dadosPessoaisHtml(portalHtml: string): Promise<string> {
     const $ = cheerio.load(portalHtml);
-    const a = $('a').filter((_, e) => $(e).text().replace(/\s+/g, ' ').trim() === 'Meus Dados Pessoais').first();
+    const a = $('a').filter((_, e) => limpa($(e).text()) === 'Meus Dados Pessoais').first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError('Link de dados pessoais não encontrado', 404);
     return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
@@ -132,7 +128,7 @@ export class SigaaClient {
   /** Abre a turma virtual a partir do portal (clicando no nome da turma). Devolve a página inicial da turma. */
   async abrirTurma(portalHtml: string, nomeTurma: string): Promise<string> {
     const $ = cheerio.load(portalHtml);
-    const link = $('td.descricao a').filter((_, a) => titulo($(a).text().replace(/\s+/g, ' ').trim()) === nomeTurma).first();
+    const link = $('td.descricao a').filter((_, a) => titulo(limpa($(a).text())) === nomeTurma).first();
     const onclick = link.attr('onclick');
     if (!onclick) throw new SigaaError(`Turma não encontrada no portal: ${nomeTurma}`);
     return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
@@ -152,7 +148,7 @@ export class SigaaClient {
   /** Clica num item do menu da turma virtual ("Frequência", "Ver Notas", ...). */
   async menuTurma(avaHtml: string, rotulo: string): Promise<string> {
     const $ = cheerio.load(avaHtml);
-    const a = $('a').filter((_, e) => $(e).text().replace(/\s+/g, ' ').trim() === rotulo).first();
+    const a = $('a').filter((_, e) => limpa($(e).text()) === rotulo).first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError(`Item de menu não encontrado: ${rotulo}`);
     return this.submeterJsf(avaHtml, onclick, '/sigaa/ava/index.jsf');

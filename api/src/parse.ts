@@ -1,12 +1,12 @@
 import * as cheerio from 'cheerio';
 import { parseFoto } from './parse-turma.js';
+import { HOST_SIGAA, limpa } from './util.js';
 import { Aluno, Andamento, Avaliacoes, Dados, Disciplina, Frequencia, ItemTopico, Novidade, Periodo, Tarefa, Topico, Turma } from './types.js';
 
 const DIAS: Record<string, Turma['diaSemana']> = { '2': 'Seg', '3': 'Ter', '4': 'Qua', '5': 'Qui', '6': 'Sex', '7': 'Sáb' };
 const TURNOS: Record<string, string> = { M: 'manhã', T: 'tarde', N: 'noite' };
 const CORES = ['#0E7C86', '#17713D', '#12301F', '#8A5A00', '#4B3FA0', '#A23B72'];
 
-const limpa = (s: string) => s.replace(/\s+/g, ' ').trim();
 const pega = (txt: string, re: RegExp) => limpa(txt.match(re)?.[1] ?? '');
 const chave = (s: string) => limpa(s).toUpperCase();
 const slug = (s: string) => chave(s).normalize('NFD').replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
@@ -190,9 +190,13 @@ export function parseAndamento(html: string): Andamento | null {
   return m ? { ministradas: m[1], total: m[2], pct: m[3] } : null;
 }
 
+const ehDoSigaa = (href: string) => { try { return new URL(href).host === HOST_SIGAA; } catch { return false; } };
+
 const CAB_TOPICO = /^(?:\d+\.\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
 
-function tipoItem(titulo: string, href: string): ItemTopico['tipo'] {
+/** `temArquivo`: o link traz o id de um material da turma (baixável mesmo sem extensão no título). */
+function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico['tipo'] {
+  if (temArquivo) return 'arquivo';
   if (/\(Link Externo\)/i.test(titulo) || /^https?:\/\//i.test(href)) return /v[ií]deo/i.test(titulo) ? 'video' : 'link';
   if (/v[ií]deo/i.test(titulo)) return 'video';
   if (/\.(pdf|docx?|pptx?|xlsx?|odt|ods|odp|zip|rar|7z|txt|csv|mp4|mov|webm|m4v|png|jpe?g|gif|webp)$/i.test(titulo)) return 'arquivo';
@@ -224,11 +228,14 @@ export function parseConteudoTurma(html: string): Topico[] {
       const bruto = limpa($(a).text());
       if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) continue; // ignora o rodapé (versão do SIGAA)
       const href = $(a).attr('href') ?? '';
+      const arquivo = idArquivo($(a).attr('onclick') ?? '');
+      const externo = /^https?:\/\//i.test(href) && !ehDoSigaa(href);
+      const tipo = tipoItem(bruto, href, !!arquivo);
       itens.push({
         titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
-        tipo: tipoItem(bruto, href),
-        ...(/^https?:\/\//i.test(href) && !/sig\.ifc\.edu\.br/i.test(href) ? { url: href } : {}),
-        ...(tipoItem(bruto, href) === 'arquivo' && idArquivo($(a).attr('onclick') ?? '') ? { arquivo: idArquivo($(a).attr('onclick') ?? '') } : {}),
+        tipo,
+        ...(externo ? { url: href } : {}),
+        ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
       });
     }
     topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], itens });
