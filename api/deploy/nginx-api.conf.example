@@ -1,12 +1,6 @@
 # Exemplo de conf para o nginx em Docker. Ajuste as linhas ssl_* para o seu certificado
 # (certificados do seu domínio, options-ssl-nginx.conf e ssl-dhparams.pem) e acrescente o resto.
 
-# Limites de requisições por IP real do cliente (precisam ficar fora do bloco server).
-# Login folgado: no Wi-Fi do campus a turma toda sai pelo mesmo IP. A proteção contra adivinhar senha
-# fica na API (5 erros bloqueiam o usuário).
-limit_req_zone $binary_remote_addr zone=api_login:10m rate=30r/m;
-limit_req_zone $binary_remote_addr zone=api_geral:10m rate=10r/s;
-
 server {
     listen 80;
     server_name api.exemplo.com;
@@ -40,15 +34,7 @@ server {
     client_body_timeout 10s;
     keepalive_timeout 30s;
 
-    location = /login {
-        limit_req zone=api_login burst=10 nodelay;
-        limit_req_status 429;
-        include /etc/nginx/conf.d/api-proxy.inc;
-    }
-
     location / {
-        limit_req zone=api_geral burst=30 nodelay;
-        limit_req_status 429;
         include /etc/nginx/conf.d/api-proxy.inc;
     }
 }

@@ -178,11 +178,15 @@ test('API: 5 senhas erradas bloqueiam o usuário, mesmo vindo de IPs diferentes'
   assert.equal((await login('outro.aluno', 'certa', '3.3.3.100')).statusCode, 200, 'outros usuários não são afetados');
 });
 
-test('API: limite de 30 logins por minuto por IP (folga para a turma no Wi-Fi do campus)', async () => {
+test('API: sem limite por IP — a turma inteira pode entrar do mesmo IP, e erros de outros não bloqueiam ninguém', async () => {
   const codigos: number[] = [];
-  for (let i = 0; i < 32; i++) codigos.push((await login(`ip.limite${i}`, 'certa', '4.4.4.4')).statusCode);
-  assert.ok(codigos.slice(0, 30).every((c) => c === 200), String(codigos));
-  assert.equal(codigos[30], 429);
+  for (let i = 0; i < 40; i++) codigos.push((await login(`mesmo.ip${i}`, 'certa', '4.4.4.4')).statusCode);
+  assert.ok(codigos.every((c) => c === 200), String(codigos));
+  // muitos erros de usuários diferentes no mesmo IP: cada um só conta para o próprio usuário
+  for (let i = 0; i < 30; i++) assert.equal((await login(`errou${i}`, 'errada', '4.4.4.5')).statusCode, 401);
+  assert.equal((await login('colega.do.lado', 'certa', '4.4.4.5')).statusCode, 200);
+  // muitas requisições seguidas do mesmo IP também passam
+  for (let i = 0; i < 150; i++) assert.equal((await app.inject({ method: 'GET', url: '/health', headers: { 'x-forwarded-for': '4.4.4.6' } })).statusCode, 200);
 });
 
 test('API: logout aceita JSON vazio (como o app antigo manda) e JSON quebrado continua sendo recusado', async () => {
