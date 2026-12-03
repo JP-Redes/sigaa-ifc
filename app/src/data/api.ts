@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
-import { Dados, DetalheTurma } from './types';
-import { mock, mockDetalhes } from './mock';
+import { Dados, DadosPessoais, DetalheTurma, TurmaExtras } from './types';
+import { mock, mockDetalhes, mockExtras, mockPerfil } from './mock';
 
 // Defina em .env: EXPO_PUBLIC_API_URL=https://api.exemplo.com  (sem ela, o app roda em modo demonstração)
 const BRUTA: string | undefined = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
@@ -15,7 +15,7 @@ export class SessaoExpirada extends Error {}
 export const temApi = () => !!API_URL;
 export const lerToken = () => SecureStore.getItemAsync(KEY);
 
-async function chamar(path: string, init: RequestInit = {}, limiteMs = 30_000) {
+export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30_000) {
   const token = await lerToken();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), limiteMs);
@@ -57,4 +57,16 @@ export async function carregarDados(): Promise<Dados> {
 export async function carregarDetalhes(): Promise<DetalheTurma[]> {
   if (!API_URL) return mockDetalhes;
   return (await chamar('/detalhes', {}, 100_000)) as DetalheTurma[];
+}
+
+/** Plano de ensino e programa (ementa, objetivos, conteúdo) de uma turma; o servidor guarda 10 min em cache. */
+export async function carregarExtras(turmaId: string): Promise<TurmaExtras> {
+  if (!API_URL) return mockExtras;
+  return (await chamar(`/turma?id=${encodeURIComponent(turmaId)}&secoes=plano,programa`, {}, 60_000)) as TurmaExtras;
+}
+
+/** "Meus Dados Pessoais" (CPF/RG já chegam mascarados). */
+export async function carregarPerfil(): Promise<DadosPessoais> {
+  if (!API_URL) return mockPerfil;
+  return (await chamar('/perfil', {}, 40_000)) as DadosPessoais;
 }

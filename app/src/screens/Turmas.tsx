@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Chip, Row, Title } from '../components/ui';
+import { PlanoPrograma } from '../components/PlanoPrograma';
 import { Visualizador } from '../components/Visualizador';
 import { abrir as abrirItem, baixar, compartilhar, Visual } from '../data/arquivos';
 import { Dados, DetalheTurma as DetTurma, ItemTopico } from '../data/types';
@@ -62,6 +63,7 @@ export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id
       {t.aviso && (
         <View style={s.aviso}><Text style={s.avisoText}><Text style={{ fontFamily: fonts.bold }}>{t.aviso.data} · </Text>{t.aviso.texto}</Text></View>
       )}
+      <PlanoPrograma turmaId={t.id} />
       <Text style={s.sec}>Postagens do professor</Text>
       {!detalhes && <Text style={s.meta}>Carregando postagens…</Text>}
       {detalhes && !(det?.topicos?.length) && <Card><Text style={s.meta}>Nenhuma postagem encontrada nesta turma.</Text></Card>}
