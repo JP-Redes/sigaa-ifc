@@ -8,7 +8,9 @@ const QUANDO: Record<string, string> = { 'manhã': 'HOJE DE MANHÃ', tarde: 'HOJ
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const NOMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
-export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () => void }) {
+type Props = { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () => void; semestre: string; trocarSemestre: () => void };
+
+export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSemestre }: Props) {
   const hoje = new Date();
   const dia = hoje.getDay();
   // uma turma pode ter aula em mais de um dia ("Ter e Sáb noite"): vale qualquer um deles
@@ -42,7 +44,14 @@ export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; 
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Stat label="Média de conclusão" value={dados.aluno.mc.slice(0, 4)} />
-        <Stat label="Semestre" value={dados.aluno.semestre} />
+        <Pressable onPress={trocarSemestre} accessibilityRole="button" accessibilityLabel={`Semestre ${semestre}. Toque para escolher outro semestre`} style={s.semestre}>
+          <Text style={s.semLabel}>Semestre</Text>
+          <View style={s.semLinha}>
+            <Text style={s.semValor}>{semestre}</Text>
+            <Text style={s.semSeta}>▾</Text>
+          </View>
+          <Text style={s.semDica}>{semestre === dados.aluno.semestre ? 'Ver anteriores' : 'Anterior · trocar'}</Text>
+        </Pressable>
       </View>
 
       <View style={{ gap: 10 }}>
@@ -87,6 +96,12 @@ export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; 
 
 const s = themed(() => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  semestre: { flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 16, gap: 2, borderWidth: 1, borderColor: colors.line },
+  semLabel: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
+  semLinha: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  semValor: { fontFamily: fonts.display, fontSize: 26, color: colors.ink },
+  semSeta: { fontFamily: fonts.bold, fontSize: 18, color: colors.accent },
+  semDica: { fontFamily: fonts.semi, fontSize: 12, color: colors.accent },
   date: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
   hello: { fontFamily: fonts.display, fontSize: 26, color: colors.ink, marginTop: 2 },
   avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },

@@ -12,12 +12,12 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 
 ## O que tem
 
-- **Início:** aula de hoje, semana, próximas atividades e média
+- **Início:** aula de hoje, semana, próximas atividades, média e **seletor de semestre** (as turmas dos semestres anteriores aparecem na aba Turmas, com materiais, notas e frequência daquela época)
 - **Turmas:** professor, notas, frequência e postagens, com **Abrir** e **Baixar** para os materiais
 - **Agenda:** aulas da semana, prazos e suas próprias marcações (provas, trabalhos, lembretes), salvas só no celular
 - **Plano de ensino e programa** de cada turma: cronograma, avaliações, ementa, objetivos e conteúdo
 - **Notas e frequência:** faltas por dia e limite de 25%
-- **Perfil:** progresso do curso, MC/IRA, **documentos** (comprovante de matrícula, declaração de vínculo, atestado de frequência), dados pessoais e **tema escuro**
+- **Perfil:** progresso do curso, MC/IRA, **documentos** (comprovante de matrícula, declaração de vínculo, atestado de frequência) e **tema escuro**
 
 ## Telas
 

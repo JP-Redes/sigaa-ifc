@@ -11,6 +11,7 @@ export class SigaaError extends Error {
 if (process.env.NODE_ENV === 'production' && !BASE.startsWith('https://')) throw new Error('SIGAA_BASE precisa ser https em produção');
 
 const MAX_HTML = 5 * 1024 * 1024;
+const TURMAS_ANTERIORES = '/sigaa/portais/discente/turmas.jsf';
 /** Lê o corpo com limite de tamanho: uma resposta gigante (ou maliciosa) não esgota a memória. */
 export async function lerLimitado(res: Response, max: number): Promise<Buffer> {
   if (Number(res.headers.get('content-length') ?? 0) > max) { await res.body?.cancel().catch(() => {}); throw new SigaaError('Resposta grande demais', 502); }
@@ -132,6 +133,18 @@ export class SigaaClient {
     const onclick = link.attr('onclick');
     if (!onclick) throw new SigaaError(`Turma não encontrada no portal: ${nomeTurma}`);
     return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
+  }
+
+  /** "Ver turmas anteriores": todas as turmas do aluno, agrupadas por semestre (link simples do portal). */
+  async turmasAnterioresHtml(): Promise<string> {
+    const html = await texto(await this.req(TURMAS_ANTERIORES));
+    if (/verTelaLogin|Entrar no Sistema/i.test(html) && !/listagem/i.test(html)) throw new SigaaError('Sessão expirada', 401);
+    return html;
+  }
+
+  /** Abre a turma virtual pelo link "Acessar Turma Virtual" da página de turmas anteriores. */
+  async abrirTurmaAnterior(paginaHtml: string, onclick: string): Promise<string> {
+    return this.submeterJsf(paginaHtml, onclick, TURMAS_ANTERIORES);
   }
 
   /** Clica no material da turma (link jsfcljs com o id do arquivo) e devolve a resposta com o arquivo. */

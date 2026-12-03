@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
-import { Card, Row } from './ui';
-import { carregarPerfil } from '../data/api';
+import { Card } from './ui';
 import { emitirDocumento } from '../data/documentos';
-import { DadosPessoais, TipoDocumento } from '../data/types';
+import { TipoDocumento } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
 const DOCS: { id: TipoDocumento; nome: string; desc: string }[] = [
@@ -36,41 +35,10 @@ export function Documentos() {
   );
 }
 
-export function DadosPessoaisCard() {
-  const [dados, setDados] = useState<DadosPessoais | null>(null);
-  const [aberto, setAberto] = useState(false);
-  const [carregando, setCarregando] = useState(false);
-  const alternar = () => {
-    if (aberto) { setAberto(false); return; }
-    setAberto(true);
-    if (dados || carregando) return;
-    setCarregando(true);
-    carregarPerfil().then(setDados).catch((e: Error) => { setAberto(false); Alert.alert('Dados pessoais', e.message); }).finally(() => setCarregando(false));
-  };
-  return (
-    <Card>
-      <Pressable onPress={alternar} accessibilityRole="button" accessibilityState={{ expanded: aberto }} style={s.linha}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.nome}>Meus dados pessoais</Text>
-          <Text style={s.meta}>CPF e RG aparecem mascarados</Text>
-        </View>
-        {carregando ? <ActivityIndicator color={colors.accent} /> : <Text style={s.abrir}>{aberto ? 'Fechar' : 'Ver'}</Text>}
-      </Pressable>
-      {aberto && dados?.secoes.map((sec) => (
-        <View key={sec.titulo} style={{ marginTop: 8 }}>
-          <Text style={s.sec}>{sec.titulo}</Text>
-          {sec.campos.map((c, i) => <Row key={i} label={c.rotulo} value={c.valor} />)}
-        </View>
-      ))}
-    </Card>
-  );
-}
-
 const s = themed(() => ({
   titulo: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
   nome: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
   meta: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
   abrir: { fontFamily: fonts.bold, fontSize: 14, color: colors.accent },
-  sec: { fontFamily: fonts.bold, fontSize: 13, color: colors.muted, letterSpacing: 0.5, textTransform: 'uppercase' },
 }));

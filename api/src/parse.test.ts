@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, idArquivo } from './parse.js';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo } from './parse.js';
 
 // Turmas e avisos seguem o HTML real do portal (trecho verificado); as atividades seguem o HTML real (#avaliacao-portal).
 const portal = `<body>Semestre atual: 2026.2
@@ -124,4 +124,29 @@ test('professores: legenda "Docentes (N)" + table.participantes (HTML real)', ()
   const html = `<body><fieldset><legend> Docentes (1)</legend></fieldset><table class="participantes"><tbody><tr><td><img></td><td><strong><a href="#/x" title="Acesse a página pública deste docente">PROFESSOR EXEMPLO DA SILVA</a></strong><br>Departamento: <em>CAMPUS SOMBRIO</em></td></tr></tbody></table><br>
   <fieldset><legend>Discentes (7)</legend></fieldset><table class="participantes"><tr><td><strong><a>ALUNO UM</a></strong></td></tr></table></body>`;
   assert.deepEqual(parseProfessores(html), ['PROFESSOR EXEMPLO DA SILVA']);
+});
+
+test('turmas anteriores: agrupa por semestre, monta ids estáveis, guarda o link e cola as notas do histórico', () => {
+  const link = (id: string) => `<a href="#" title="Acessar Turma Virtual" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('j_id_jsp_1_2'),{'j_id_jsp_1_2:j_id_jsp_1_4':'j_id_jsp_1_2:j_id_jsp_1_4','frontEndIdTurma':'${id}','inciadoPelaBusca':'true'},'');}return false"><img src="/sigaa/img/avancar.gif"></a>`;
+  const html = `<body><form id="j_id_jsp_1_2" action="/sigaa/portais/discente/turmas.jsf"><input type="hidden" name="javax.faces.ViewState" value="j_id2"></form>
+  <table class="listagem"><thead><tr><th>Disciplina</th><th>Turma</th><th>CH Total</th><th>Horário</th><th></th></tr></thead><tbody>
+  <tr class="destaque no-hover"><td class="periodo" colspan="6">2026.2</td></tr>
+  <tr class="linhaPar"><td>RCC0001 - CABEAMENTO ESTRUTURADO</td><td>01</td><td>90h</td><td>3N1234 7N12 (03/08/2026 - 18/12/2026)</td><td>${link('A1')}</td></tr>
+  <tr class="destaque no-hover"><td class="periodo" colspan="6">2026.1</td></tr>
+  <tr class="linhaImpar"><td>RCC0002 - BANCO DE DADOS</td><td>01</td><td>60h</td><td>4N1234 7N4 (19/02/2026 - 29/05/2026)</td><td>${link('B2')}</td></tr>
+  <tr class="linhaPar"><td>RCC0003 - BANCO DE DADOS</td><td>02</td><td>60h</td><td>5N12 (19/02/2026 - 29/05/2026)</td><td>${link('C3')}</td></tr>
+  </tbody></table></body>`;
+  const historico = [{ semestre: '2026.1', disciplinas: [{ codigo: 'RCC0002', nome: 'Banco de Dados', u1: '9,0', u2: '8,0', rec: '', resultado: '8,5', faltas: '2', situacao: 'APROVADO' }] }];
+  const l = parseTurmasAnteriores(html, historico);
+  assert.deepEqual(l.map((x) => [x.semestre, x.turma.id]), [
+    ['2026.2', 'cabeamento-estruturado-2026-2'], ['2026.1', 'banco-de-dados-2026-1'], ['2026.1', 'banco-de-dados-2026-1-t2'],
+  ]);
+  assert.equal(l[0].turma.nome, 'Cabeamento Estruturado');
+  assert.equal(l[0].turma.dias, 'Ter e Sáb noite');
+  assert.equal(l[1].turma.periodo, '19/02 – 29/05');
+  assert.equal(l[1].componente, 'RCC0002');
+  assert.equal(l[1].turma.notas?.resultado, '8,5', 'notas do histórico pelo código do componente');
+  assert.equal(l[2].turma.notas, undefined);
+  assert.match(l[1].onclick ?? '', /'frontEndIdTurma':'B2'/);
+  assert.equal(l[2].turma.cor !== l[1].turma.cor, true);
 });
