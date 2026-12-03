@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mascarar, parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
+
+test('mascarar: só os 2 últimos dígitos aparecem', () => {
+  assert.equal(mascarar('123.456.789-20'), '*********20');
+  assert.equal(mascarar('12'), '12');
+});
+
+const PERFIL = `<body><table class="formulario"><tbody>
+<tr><th>Matrícula:</th><td>2024000001</td></tr>
+<tr><th>Nome:</th><td>MARIA SOUZA LIMA</td></tr>
+<tr><th>Sexo:</th><td>F</td><th>Estado civil:</th><td>Solteiro(a)</td></tr>
+<tr><th>Tipo Sanguíneo:</th><td></td></tr>
+<tr><td colspan="4" class="subFormulario">Documentos</td></tr>
+<tr><th>CPF:</th><td>123.456.789-20</td></tr>
+<tr><th>RG:</th><td>1.234.567 - SSP/SC</td><th>Data de Expedição:</th><td>08/01/2025</td></tr>
+<tr><td colspan="4" class="subFormulario">Endereço</td></tr>
+<tr><th>Cidade:</th><td>(clique na lupa para buscar)</td></tr>
+<tr><th>Bairro:</th><td>Centro</td></tr>
+</tbody></table></body>`;
+
+test('dados pessoais: seções, pares rótulo/valor, vazios omitidos e documentos mascarados', () => {
+  const p = parseDadosPessoais(PERFIL);
+  assert.deepEqual(p.secoes.map((s) => s.titulo), ['Dados gerais', 'Documentos', 'Endereço']);
+  assert.deepEqual(p.secoes[0].campos.map((c) => c.rotulo), ['Matrícula', 'Nome', 'Sexo', 'Estado civil']);
+  const docs = p.secoes[1].campos;
+  assert.equal(docs[0].valor, '*********20');
+  assert.match(docs[1].valor, /^\*+67$/);
+  assert.doesNotMatch(JSON.stringify(p), /123\.456|1\.234\.567/);
+  assert.deepEqual(p.secoes[2].campos, [{ rotulo: 'Bairro', valor: 'Centro' }]);
+  assert.deepEqual(parseDadosPessoais('<body>nada</body>'), { secoes: [] });
+});
+
+test('programa: campos do relatório, com quebras de linha preservadas', () => {
+  const html = `<body><table class="visualizacao">
+  <tr><th>Componente Curricular:</th><td>XYZ1721 - CABEAMENTO ESTRUTURADO</td></tr>
+  <tr><th>Carga Horária:</th><td>90 horas</td></tr>
+  <tr><th>Unidade Responsável:</th><td>CAMPUS SOMBRIO</td></tr>
+  <tr><th>Tipo do Componente:</th><td>DISCIPLINA</td></tr>
+  <tr><th>Ementa:</th><td> Conceitos básicos de cabeamento. </td></tr>
+  <tr><th>Modalidade:</th><td>Presencial</td></tr></table>
+  <table class="programaRelatorio"><tr><td> Ano-Período: 2026.2 </td></tr>
+  <tr><th>Objetivos:</th></tr><tr><td> Implementar cabeamento. </td></tr>
+  <tr><th>Conteúdo:</th><td>UNIDADE 1 - Meios<br>1.1 Cabos<br><br><br>UNIDADE 2 - Normas</td></tr></table></body>`;
+  const p = parsePrograma(html);
+  assert.equal(p.componente, 'XYZ1721 - CABEAMENTO ESTRUTURADO');
+  assert.deepEqual([p.cargaHoraria, p.modalidade, p.periodo], ['90 horas', 'Presencial', '2026.2']);
+  assert.equal(p.ementa, 'Conceitos básicos de cabeamento.');
+  assert.equal(p.conteudo, 'UNIDADE 1 - Meios\n1.1 Cabos\n\nUNIDADE 2 - Normas');
+});
+
+test('sanitizar relatório: sem scripts, imagens, links, formulários nem url() externa', () => {
+  const out = sanitizarRelatorio(`<html><head><link rel="stylesheet" href="http://x/a.css"><style>@import url(http://x/b.css); p{color:red;background:url(http://x/c.png)}</style><script>roubar()</script></head>
+  <body onload="x()"><div id="conteudo"><p onclick="y()">Olá <a href="javascript:z()">link</a></p><img src="/a.png"><form action="/x"><input name="a"></form><iframe src="http://x"></iframe></div><div>fora</div></body></html>`);
+  assert.match(out, /Olá/);
+  assert.match(out, /color:red/);
+  assert.doesNotMatch(out, /roubar|onload|onclick|javascript:|<img|<form|<input|<iframe|<link|@import|http:\/\/x|fora/i);
+});

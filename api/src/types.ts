@@ -49,7 +49,16 @@ export type PlanoEnsino = {
 export type DataAvaliacao = { data: string; hora: string; descricao: string };
 export type Noticia = { titulo: string; data: string };
 export type TarefaTurma = { titulo: string; periodo: string; nota: boolean; envios: number };
-export type SecaoTurma = 'participantes' | 'plano' | 'avaliacoes' | 'noticias' | 'tarefas';
+export type SecaoTurma = 'participantes' | 'plano' | 'avaliacoes' | 'noticias' | 'tarefas' | 'programa';
 export type TurmaExtras = {
-  participantes?: Participantes; plano?: PlanoEnsino; avaliacoes?: DataAvaliacao[]; noticias?: Noticia[]; tarefas?: TarefaTurma[];
+  participantes?: Participantes; plano?: PlanoEnsino; avaliacoes?: DataAvaliacao[]; noticias?: Noticia[]; tarefas?: TarefaTurma[]; programa?: Programa;
+};
+
+export type CampoPerfil = { rotulo: string; valor: string };
+export type SecaoPerfil = { titulo: string; campos: CampoPerfil[] };
+/** "Meus Dados Pessoais". Documentos (CPF, RG…) saem mascarados: só os 2 últimos dígitos. */
+export type DadosPessoais = { secoes: SecaoPerfil[] };
+export type Programa = {
+  componente?: string; cargaHoraria?: string; unidade?: string; tipo?: string; modalidade?: string; periodo?: string;
+  ementa?: string; objetivos?: string; conteudo?: string;
 };
