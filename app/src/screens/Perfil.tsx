@@ -1,4 +1,3 @@
-import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { Card, Stat, Title } from '../components/ui';
 import { DadosPessoaisCard, Documentos } from '../components/PerfilExtras';

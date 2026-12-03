@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { entrar, temApi } from '../data/api';
 import { colors, fonts, themed, useTema } from '../theme';
 
@@ -68,9 +68,7 @@ const s = themed(() => ({
   root: { flexGrow: 1, padding: 24, justifyContent: 'center', gap: 28 },
   top: { alignItems: 'flex-start', gap: 8 },
   logoImg: { width: 200, height: 64, marginBottom: 8 },
-  logo: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.deep, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   logoPlaca: { alignSelf: 'flex-start', backgroundColor: '#fff', borderRadius: 16, padding: 10 },
-  logoText: { fontFamily: fonts.display, fontSize: 28, color: '#fff' },
   title: { fontFamily: fonts.display, fontSize: 32, color: colors.ink },
   sub: { fontFamily: fonts.body, fontSize: 15, color: colors.muted },
   form: { gap: 8 },

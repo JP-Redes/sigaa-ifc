@@ -1,17 +1,19 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Card, Stat } from '../components/ui';
+import { DIAS_SEMANA, diasDaTurma, turnoDaTurma } from '../data/agendaLogica';
 import { Dados } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
-const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const QUANDO: Record<string, string> = { 'manhã': 'HOJE DE MANHÃ', tarde: 'HOJE À TARDE', noite: 'HOJE À NOITE' };
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const NOMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
 export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () => void }) {
   const hoje = new Date();
-  const dia = DIAS[hoje.getDay()];
-  const turmaHoje = dados.turmas.find((t) => t.diaSemana === dia);
+  const dia = hoje.getDay();
+  // uma turma pode ter aula em mais de um dia ("Ter e Sáb noite"): vale qualquer um deles
+  const temAulaHoje = (dias: string) => diasDaTurma(dias).includes(dia);
+  const turmaHoje = dados.turmas.find((t) => temAulaHoje(t.dias));
   const aviso = dados.turmas.find((t) => t.aviso);
   const primeiro = dados.aluno.nome.split(' ').slice(0, 2).join(' ');
 
@@ -28,7 +30,7 @@ export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; 
       {turmaHoje ? (
         <Pressable onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
           <View style={s.heroTop}>
-            <Text style={s.heroKicker}>HOJE À NOITE</Text>
+            <Text style={s.heroKicker}>{QUANDO[turnoDaTurma(turmaHoje.dias)] ?? 'HOJE'}</Text>
             <Text style={s.heroChip}>{turmaHoje.local}</Text>
           </View>
           <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
@@ -46,11 +48,12 @@ export default function Home({ dados, abrirTurma, verTarefas }: { dados: Dados; 
       <View style={{ gap: 10 }}>
         <Text style={s.section}>Sua semana</Text>
         {dados.turmas.map((t) => {
-          const hojeAtiva = t.diaSemana === dia;
+          const hojeAtiva = temAulaHoje(t.dias);
+          const dias = diasDaTurma(t.dias).map((d) => DIAS_SEMANA[d]).join('/') || t.diaSemana;
           return (
             <Pressable key={t.id} onPress={() => abrirTurma(t.id)} accessibilityRole="button"
               style={[s.week, hojeAtiva && { backgroundColor: colors.accent }]}>
-              <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{t.diaSemana}</Text>
+              <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{dias}</Text>
               <Text style={[s.weekName, hojeAtiva && { color: '#fff' }]}>{t.nome}</Text>
             </Pressable>
           );
@@ -97,7 +100,7 @@ const s = themed(() => ({
   none: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
   section: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   week: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.card, borderRadius: 18, paddingHorizontal: 14, minHeight: 56 },
-  weekDay: { width: 44, fontFamily: fonts.bold, fontSize: 13, color: colors.accent },
+  weekDay: { minWidth: 44, fontFamily: fonts.bold, fontSize: 13, color: colors.accent },
   weekName: { flex: 1, fontFamily: fonts.semi, fontSize: 14, color: colors.ink, paddingVertical: 12 },
   rowHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   ver: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },

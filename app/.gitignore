@@ -1,3 +1,10 @@
 node_modules/
 .expo/
 .env
+# gerados pelo expo prebuild (CI)
+/android/
+/ios/
+# chaves de assinatura: nunca versionar
+*.keystore
+*.jks
+*.b64
