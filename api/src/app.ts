@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { SigaaClient, SigaaError, lerLimitado } from './sigaa.js';
+import { decodificar } from './util.js';
 import { ErroHttp, Sessoes, Tentativas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
 import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
 import { parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
@@ -21,6 +22,7 @@ type Sessao = {
 const MIN = 60_000;
 const CACHE = 2 * MIN;
 const CACHE_DET = 10 * MIN;
+const CACHE_EXTRAS = 10 * MIN;
 const MAX_ARQUIVO = 30 * 1024 * 1024;
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : padrao; };
 
@@ -41,8 +43,10 @@ export async function criarApp() {
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
   });
   // Falhas de senha: por usuário (evita adivinhar a senha de alguém) e por IP (evita varrer vários usuários).
+  // O limite por IP é folgado de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público.
   const falhasUsuario = new Tentativas(5, 15 * MIN);
-  const falhasIp = new Tentativas(20, 15 * MIN);
+  const falhasIp = new Tentativas(num(process.env.MAX_FALHAS_IP, 50), 15 * MIN);
+  const loginsPorIp = num(process.env.MAX_LOGINS_IP, 30);
   let loginsAtivos = 0;
   let downloadsAtivos = 0;
 
@@ -60,6 +64,14 @@ export async function criarApp() {
   });
 
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
+
+  // JSON vazio vira "sem corpo" em vez de erro 400: as versões antigas do app mandam POST /logout assim.
+  const jsonPadrao = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, corpo, feito) => {
+    if (corpo === '') { feito(null, undefined); return; }
+    jsonPadrao(req, String(corpo), feito);
+  });
 
   app.addHook('onSend', async (_req, reply) => {
     if (!reply.getHeader('cache-control')) reply.header('cache-control', 'no-store');
@@ -83,6 +95,12 @@ export async function criarApp() {
     return p;
   };
 
+  const guardarExtras = (s: Sessao, id: string, dados: TurmaExtras) => {
+    s.extras.delete(id); // reinsere no fim: as mais usadas ficam
+    s.extras.set(id, { dados, at: Date.now() });
+    if (s.extras.size > 30) s.extras.delete(s.extras.keys().next().value as string);
+  };
+
   const tokenDe = (auth?: string) => (auth && auth.startsWith('Bearer ') ? auth.slice(7) : undefined);
   function sessao(auth?: string): Sessao {
     const s = sessoes.obter(tokenDe(auth));
@@ -92,7 +110,7 @@ export async function criarApp() {
 
   app.get('/health', { config: { rateLimit: false } }, async () => ({ ok: true }));
 
-  app.post('/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/login', { config: { rateLimit: { max: loginsPorIp, timeWindow: '1 minute' } } }, async (req, reply) => {
     const cred = validarCredenciais(req.body);
     if (!cred) return reply.code(400).send({ erro: 'Usuário ou senha em formato inválido' });
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
@@ -124,41 +142,63 @@ export async function criarApp() {
     let historico: ReturnType<typeof parseNotas> = [];
     try { historico = parseNotas(await s.client.notasHtml(portal)); }
     catch (e) { app.log.warn({ msg: 'notas indisponíveis', erro: (e as Error).message }); }
-    return parsePortal(portal, historico);
+    const dados = parsePortal(portal, historico);
+    s.cache = { dados, at: Date.now() };
+    return dados;
   }
+  /** Turmas e dados do aluno: usa o que já está na sessão (mesmo antigo) e só busca no SIGAA se não houver nada. */
+  const base = async (s: Sessao) => s.cache?.dados ?? montarDados(s);
+
+  /** `?novo=1` (puxar para atualizar no app) ignora o cache; os limites por sessão continuam valendo. */
+  const forcar = (q: unknown) => (q as { novo?: string } | undefined)?.novo === '1';
 
   app.get('/me', async (req) => {
     const s = sessao(req.headers.authorization);
     limite(s, 'me', 30, MIN);
-    if (s.cache && Date.now() - s.cache.at < CACHE) return s.cache.dados;
+    if (!forcar(req.query) && s.cache && Date.now() - s.cache.at < CACHE) return s.cache.dados;
     // requisições simultâneas compartilham a mesma busca, em vez de enfileirar várias
-    s.emVoo.me ??= serial(s, () => montarDados(s)).then((d) => { s.cache = { dados: d, at: Date.now() }; return d; }).finally(() => { s.emVoo.me = undefined; });
+    s.emVoo.me ??= serial(s, () => montarDados(s)).finally(() => { s.emVoo.me = undefined; });
     return s.emVoo.me;
   });
+
+  /**
+   * Professores da turma pela página "Participantes". Primeiro tenta pelo menu da página que já está aberta
+   * (economiza reabrir a turma); se não vier ninguém, reabre a turma e tenta de novo. A lista completa fica
+   * guardada para o GET /turma?secoes=participantes não precisar buscar outra vez.
+   */
+  async function professoresDa(s: Sessao, turmaId: string, nome: string, paginaAtual: string): Promise<string[] | undefined> {
+    const ler = async (html: string) => {
+      const pagina = await s.client.menuTurma(html, 'Participantes');
+      return { pagina, nomes: parseProfessores(pagina) };
+    };
+    try {
+      let r = await ler(paginaAtual).catch(() => undefined);
+      if (!r?.nomes.length) r = await ler(await s.client.abrirTurma(await s.client.portalDiscente(), nome));
+      if (!r.nomes.length) return undefined;
+      const atual = s.extras.get(turmaId);
+      guardarExtras(s, turmaId, { ...(atual && Date.now() - atual.at < CACHE_EXTRAS ? atual.dados : {}), participantes: parseParticipantes(r.pagina) });
+      return r.nomes;
+    } catch (e) {
+      app.log.warn({ msg: 'participantes indisponíveis', turma: turmaId, erro: (e as Error).message });
+      return undefined;
+    }
+  }
 
   /** Frequência, AV1..AV3, andamento, postagens e professores: exigem abrir cada turma virtual. */
   app.get('/detalhes', async (req) => {
     const s = sessao(req.headers.authorization);
     limite(s, 'det', 6, MIN);
-    if (s.det && Date.now() - s.det.at < CACHE_DET) return s.det.dados;
+    if (!forcar(req.query) && s.det && Date.now() - s.det.at < CACHE_DET) return s.det.dados;
     s.emVoo.det ??= serial(s, async () => {
-      const base = s.cache?.dados ?? (await montarDados(s));
       const out: DetalheTurma[] = [];
-      for (const t of base.turmas) {
+      for (const t of (await base(s)).turmas) {
         try {
-          // Professores primeiro, direto da página inicial da turma; depois reabre a turma para o resto.
-          let professores: string[] | undefined;
-          try {
-            const ava0 = await s.client.abrirTurma(await s.client.portalDiscente(), t.nome);
-            professores = parseProfessores(await s.client.menuTurma(ava0, 'Participantes'));
-          } catch (e) { app.log.warn({ msg: 'participantes indisponíveis', turma: t.id, erro: (e as Error).message }); }
-          const portal = await s.client.portalDiscente();
-          const ava = await s.client.abrirTurma(portal, t.nome);
+          const ava = await s.client.abrirTurma(await s.client.portalDiscente(), t.nome);
           const freqHtml = await s.client.menuTurma(ava, 'Frequência');
           const notasHtml = await s.client.menuTurma(freqHtml, 'Ver Notas');
           out.push({
             turmaId: t.id,
-            professores: professores?.length ? professores : undefined,
+            professores: await professoresDa(s, t.id, t.nome, notasHtml),
             andamento: parseAndamento(ava) ?? undefined,
             topicos: parseConteudoTurma(ava),
             novidades: parseNovidades(ava),
@@ -179,7 +219,6 @@ export async function criarApp() {
   const SECOES: Record<SecaoTurma, string> = {
     participantes: 'Participantes', plano: 'Plano de Ensino', avaliacoes: 'Avaliações', noticias: 'Notícias', tarefas: 'Tarefas', programa: 'Visualizar Programa',
   };
-  const CACHE_EXTRAS = 10 * MIN;
 
   /**
    * Conteúdo de uma turma que o app só precisa quando o aluno abre a tela: participantes (com fotos),
@@ -195,13 +234,20 @@ export async function criarApp() {
     if (!pedidas.length || pedidas.length > 6 || !pedidas.every((x): x is SecaoTurma => x in SECOES)) throw new ErroHttp('Seções inválidas', 400);
     const secoes = pedidas as SecaoTurma[];
 
+    // Cache primeiro, fora da fila: o que já foi buscado responde na hora, mesmo com o /detalhes rodando.
+    const emCache = () => {
+      const g = s.extras.get(id);
+      const vivo = g && Date.now() - g.at < CACHE_EXTRAS ? g.dados : {};
+      return { vivo, faltam: secoes.filter((k) => vivo[k] === undefined) };
+    };
+    if (s.cache && !s.cache.dados.turmas.some((t) => t.id === id)) throw new ErroHttp('Turma inválida', 400);
+    const antes = emCache();
+    if (s.cache && !antes.faltam.length) return pick(antes.vivo, secoes);
+
     return serial(s, async () => {
-      const base = s.cache?.dados ?? (await montarDados(s));
-      const turma = base.turmas.find((t) => t.id === id);
+      const turma = (await base(s)).turmas.find((t) => t.id === id);
       if (!turma) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno
-      const guardado = s.extras.get(id);
-      const vivo = guardado && Date.now() - guardado.at < CACHE_EXTRAS ? guardado.dados : {};
-      const faltam = secoes.filter((k) => vivo[k] === undefined);
+      const { vivo, faltam } = emCache(); // pode ter sido preenchido enquanto esperava na fila
       if (!faltam.length) return pick(vivo, secoes);
 
       const novo: TurmaExtras = { ...vivo };
@@ -220,8 +266,7 @@ export async function criarApp() {
         else if (k === 'programa') novo.programa = parsePrograma(html);
         else novo.tarefas = parseTarefasTurma(html);
       }
-      s.extras.set(id, { dados: novo, at: Date.now() });
-      if (s.extras.size > 30) s.extras.delete(s.extras.keys().next().value as string);
+      guardarExtras(s, id, novo);
       return pick(novo, secoes);
     });
   });
@@ -286,7 +331,7 @@ export async function criarApp() {
         const portal = await s.client.portalDiscente();
         if (tipo === 'comprovante') {
           const res = await s.client.acaoMenu(portal, 'matriculaGraduacao.verComprovanteSolicitacoes');
-          const html = (await lerLimitado(res, MAX_DOC)).toString('latin1');
+          const html = decodificar(await lerLimitado(res, MAX_DOC));
           if (!/Comprovante de Solicita/i.test(html)) throw new ErroHttp(mensagemErro(html) ?? 'Comprovante indisponível no SIGAA', 404);
           return { html: sanitizarRelatorio(html) };
         }
@@ -315,8 +360,7 @@ export async function criarApp() {
     downloadsAtivos++;
     try {
       const r = await serial(s, async () => {
-        const base = s.cache?.dados ?? (await montarDados(s));
-        const nome = base.turmas.find((t) => t.id === req.query.turma)?.nome; // só turmas do próprio aluno
+        const nome = (await base(s)).turmas.find((t) => t.id === req.query.turma)?.nome; // só turmas do próprio aluno
         if (!nome) throw new ErroHttp('Turma inválida', 400);
         const ava = await s.client.abrirTurma(await s.client.portalDiscente(), nome);
         const res = await s.client.baixarArquivo(ava, id);
@@ -337,8 +381,10 @@ export async function criarApp() {
   });
 
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ erro: 'Não encontrado' }));
-  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
+  app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
     const status = err instanceof SigaaError || err instanceof ErroHttp ? err.status : err.statusCode ?? 500;
+    // O SIGAA encerrou a sessão dele: a nossa não serve mais para nada, então sai da memória já.
+    if (err instanceof SigaaError && status === 401 && req.url !== '/login') sessoes.remover(tokenDe(req.headers.authorization));
     if (status >= 500) app.log.error({ msg: err.message });
     const conhecido = err instanceof SigaaError || err instanceof ErroHttp || status < 500;
     reply.code(status).send({ erro: conhecido ? err.message : 'Erro interno' });

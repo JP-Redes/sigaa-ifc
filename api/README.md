@@ -34,6 +34,8 @@ npm run dev
 | `PORT` | `3000` | porta |
 | `ALLOWED_USERS` | vazio | usuários liberados, separados por vírgula (vazio = qualquer aluno) |
 | `MAX_SESSOES` | `300` | teto de sessões simultâneas |
+| `MAX_LOGINS_IP` | `30` | tentativas de login por minuto por IP (o campus inteiro pode sair pelo mesmo IP) |
+| `MAX_FALHAS_IP` | `50` | senhas erradas por IP em 15 min antes de bloquear o IP |
 | `TRUST_PROXY` | redes privadas | de quais proxies aceitar `X-Forwarded-For` |
 
 ## Deploy (Docker + nginx)
