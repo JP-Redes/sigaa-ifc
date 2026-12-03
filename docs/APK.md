@@ -32,7 +32,7 @@ gh secret set ANDROID_KEY_ALIAS --body sigaa-ifc
 **Guarde o `sigaa-ifc.keystore` e a senha num lugar seguro fora do repositório** (gerenciador de senhas, pendrive). Se perder a chave, nenhum APK novo instala por cima: todo mundo vai precisar desinstalar e instalar de novo. Nunca faça commit dela (o `.gitignore` já ignora `*.keystore`, `*.jks` e `*.b64`).
 
 ### Quem instalou uma versão antiga
-As versões até a v0.2.0 saíram com a chave de debug. Como a chave mudou, o primeiro APK assinado com a chave do projeto **não instala por cima**: peça para a turma **desinstalar a versão antiga uma vez** e instalar a nova. Depois disso as atualizações instalam por cima normalmente.
+As versões até a v0.2.2 saíram com a chave de debug. Como a chave mudou, o primeiro APK assinado com a chave do projeto **não instala por cima**: peça para a turma **desinstalar a versão antiga uma vez** e instalar a nova. Depois disso as atualizações instalam por cima normalmente.
 
 ## 2. Endereço da API (não vai no código)
 
