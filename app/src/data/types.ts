@@ -1,4 +1,4 @@
-// Mesmo formato de src/data/types.ts do app.
+// Formato das respostas da API, só com o que o app usa. O contrato com api/src/types.ts é checado em types.contrato.ts.
 export type Notas = { u1: string; u2: string; rec: string; resultado: string; faltas: string; situacao: string };
 export type Turma = {
   id: string; nome: string; codigo: string; dias: string;

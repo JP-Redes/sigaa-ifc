@@ -1,5 +1,4 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Card, Stat, Title } from '../components/ui';
 import { Dados, DetalheTurma } from '../data/types';
 import { colors, fonts, themed } from '../theme';
