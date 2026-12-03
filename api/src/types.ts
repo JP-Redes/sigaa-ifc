@@ -16,6 +16,8 @@ export type Aluno = {
 export type Disciplina = { codigo: string; nome: string } & Notas;
 export type Periodo = { semestre: string; disciplinas: Disciplina[] };
 export type Dados = { aluno: Aluno; turmas: Turma[]; tarefas: Tarefa[]; historico: Periodo[] };
+/** GET /semestres: o semestre atual e as turmas de cada semestre, do mais recente para o mais antigo. */
+export type Semestres = { atual: string; semestres: { semestre: string; turmas: Turma[] }[] };
 
 export type DiaFrequencia = { data: string; situacao: string; faltas: number };
 export type Frequencia = {

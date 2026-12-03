@@ -5,10 +5,10 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
-import { carregarDados, carregarDetalhes, lerLocal, lerToken, sair, SessaoExpirada, temApi } from './src/data/api';
+import { carregarDados, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, sair, SessaoExpirada, temApi } from './src/data/api';
 import { limparCache } from './src/data/arquivos';
 import Login from './src/screens/Login';
-import { Dados, DetalheTurma as DetTurma } from './src/data/types';
+import { Dados, DetalheTurma as DetTurma, Semestres } from './src/data/types';
 import { aplicarTema, colors, fonts, TemaContext, themed } from './src/theme';
 import { IconBook, IconChart, IconClock, IconHome, IconUser, IconCalendar } from './src/components/Icons';
 import Home from './src/screens/Home';
@@ -19,6 +19,7 @@ import Frequencia from './src/screens/Frequencia';
 import Perfil from './src/screens/Perfil';
 import Agenda from './src/screens/Agenda';
 import { Chip } from './src/components/ui';
+import { SeletorSemestre } from './src/components/SeletorSemestre';
 
 type Aba = 'home' | 'turmas' | 'agenda' | 'notas' | 'frequencia' | 'tarefas' | 'perfil';
 const ABAS: { id: Aba; label: string; Icon: typeof IconHome }[] = [
@@ -44,6 +45,14 @@ function Shell() {
   /** Aviso discreto quando a atualização falha mas há dados salvos na tela. */
   const [aviso, setAviso] = useState<string | null>(null);
   const rolagem = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Semestre mostrado na aba Turmas: null = o atual (dados do portal); outro = turmas anteriores do SIGAA.
+  const [semestre, setSemestre] = useState<string | null>(null);
+  const [semestres, setSemestres] = useState<Semestres | null>(null);
+  const [seletor, setSeletor] = useState(false);
+  const [carregandoSem, setCarregandoSem] = useState(false);
+  const [erroSem, setErroSem] = useState<string | null>(null);
+  const [detSem, setDetSem] = useState<Record<string, DetTurma[]>>({});
+  const [erroDetSem, setErroDetSem] = useState<Record<string, string>>({});
   const temDados = useRef(false), temDetalhes = useRef(false);
   temDados.current = !!dados;
   temDetalhes.current = !!detalhes;
@@ -66,10 +75,39 @@ function Shell() {
     }
   }, []);
 
+  const expirouSemestre = (e: unknown) => {
+    if (e instanceof SessaoExpirada) { setSeletor(false); setDados(null); setDetalhes(null); setLogado(false); return true; }
+    return false;
+  };
+
+  const buscarSemestres = () => {
+    setCarregandoSem(true); setErroSem(null);
+    carregarSemestres().then(setSemestres).catch((e: Error) => { if (!expirouSemestre(e)) setErroSem(e.message); }).finally(() => setCarregandoSem(false));
+  };
+  const abrirSeletor = () => { setSeletor(true); if (!semestres && !carregandoSem) buscarSemestres(); };
+
+  const buscarDetalhesSemestre = (sem: string, novo = false) => {
+    setErroDetSem((e) => { const { [sem]: _, ...resto } = e; return resto; });
+    return carregarDetalhesSemestre(sem, novo)
+      .then((d) => setDetSem((x) => ({ ...x, [sem]: d })))
+      .catch((e: Error) => { if (!expirouSemestre(e)) setErroDetSem((x) => ({ ...x, [sem]: e.message })); });
+  };
+
+  /** Escolher um semestre leva para a aba Turmas já com as turmas dele; o atual volta aos dados do portal. */
+  const escolherSemestre = (sem: string) => {
+    setSeletor(false);
+    const ehAtual = sem === (semestres?.atual || dados?.aluno.semestre);
+    setSemestre(ehAtual ? null : sem);
+    setTurmaId(null); setAba('turmas');
+    if (!ehAtual && !detSem[sem]) buscarDetalhesSemestre(sem);
+  };
+
   const atualizar = useCallback(async () => {
     setAtualizando(true);
-    try { await carregar(true); } finally { setAtualizando(false); }
-  }, [carregar]);
+    try {
+      await Promise.all([carregar(true), ...(semestre && aba === 'turmas' ? [buscarDetalhesSemestre(semestre, true)] : [])]);
+    } finally { setAtualizando(false); }
+  }, [carregar, semestre, aba]);
 
   useEffect(() => {
     if (!temApi()) return;
@@ -85,13 +123,19 @@ function Shell() {
   }, [carregar]);
 
   const aoEntrar = () => { setLogado(true); carregar(); };
-  const deslogar = async () => { await sair(); await limparCache(true); setDados(null); setDetalhes(null); setAba('home'); setTurmaId(null); setLogado(false); };
+  const deslogar = async () => {
+    await sair(); await limparCache(true);
+    setDados(null); setDetalhes(null); setAba('home'); setTurmaId(null);
+    setSemestre(null); setSemestres(null); setDetSem({}); setErroDetSem({});
+    setLogado(false);
+  };
 
-  const abrirTurma = (id: string) => { setAba('turmas'); setTurmaId(id); };
+  // turmas do Início são sempre do semestre atual
+  const abrirTurma = (id: string) => { setSemestre(null); setAba('turmas'); setTurmaId(id); };
   const ir = (a: Aba) => { setAba(a); setTurmaId(null); };
 
   // Trocar de tela volta ao topo (o ScrollView é o mesmo para todas as abas).
-  useEffect(() => { rolagem.current?.scrollTo({ y: 0, animated: false }); }, [aba, turmaId]);
+  useEffect(() => { rolagem.current?.scrollTo({ y: 0, animated: false }); }, [aba, turmaId, semestre]);
 
   // Botão voltar do Android: sai da turma, depois volta ao Início; só então fecha o app.
   useEffect(() => {
@@ -113,6 +157,11 @@ function Shell() {
   );
   if (!dados) return <View style={s.center}><ActivityIndicator color={colors.accent} /></View>;
 
+  const semAtual = dados.aluno.semestre;
+  const semMostrado = semestre ?? semAtual;
+  const turmasSem = semestre ? semestres?.semestres.find((x) => x.semestre === semestre)?.turmas ?? [] : dados.turmas;
+  const detalhesSem = semestre ? detSem[semestre] ?? null : detalhes;
+
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <ScrollView ref={rolagem} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled"
@@ -122,16 +171,20 @@ function Shell() {
             <Text style={s.avisoText}>Não deu para atualizar agora: {aviso}</Text>
           </Pressable>
         )}
-        {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} />}
+        {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
         {aba === 'turmas' && (turmaId
-          ? <DetalheTurma dados={dados} id={turmaId} detalhes={detalhes} voltar={() => setTurmaId(null)} />
-          : <ListaTurmas dados={dados} abrir={setTurmaId} />)}
+          ? <DetalheTurma turmas={turmasSem} tarefas={semestre ? [] : dados.tarefas} id={turmaId} detalhes={detalhesSem}
+              erroDetalhes={semestre ? erroDetSem[semestre] : null} voltar={() => setTurmaId(null)} />
+          : <ListaTurmas turmas={turmasSem} semestre={semMostrado} ehAtual={!semestre} semestreAtual={semAtual}
+              abrir={setTurmaId} trocarSemestre={abrirSeletor} voltarAoAtual={() => escolherSemestre(semAtual)} />)}
         {aba === 'agenda' && <Agenda dados={dados} />}
         {aba === 'notas' && <Notas dados={dados} detalhes={detalhes} />}
         {aba === 'frequencia' && <Frequencia dados={dados} detalhes={detalhes} erro={erroDet} />}
         {aba === 'tarefas' && <><Chip label="← Início" onPress={() => ir('home')} /><View style={{ height: 12 }} /><Tarefas dados={dados} /></>}
         {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} />}
       </ScrollView>
+      <SeletorSemestre visivel={seletor} semestres={semestres} selecionado={semMostrado} carregando={carregandoSem} erro={erroSem}
+        onEscolher={escolherSemestre} onFechar={() => setSeletor(false)} onTentar={buscarSemestres} />
       <View style={[s.tabs, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         {ABAS.map(({ id, label, Icon }) => {
           const ativa = aba === id || (id === 'home' && aba === 'tarefas');

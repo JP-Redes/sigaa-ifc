@@ -4,19 +4,34 @@ import { Card, Chip, Row, Title } from '../components/ui';
 import { PlanoPrograma } from '../components/PlanoPrograma';
 import { Visualizador } from '../components/Visualizador';
 import { abrir as abrirItem, baixar, compartilhar, Visual } from '../data/arquivos';
-import { Dados, DetalheTurma as DetTurma, ItemTopico } from '../data/types';
+import { DetalheTurma as DetTurma, ItemTopico, Tarefa, Turma } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
-export function ListaTurmas({ dados, abrir }: { dados: Dados; abrir: (id: string) => void }) {
+type PropsLista = {
+  turmas: Turma[]; semestre: string; ehAtual: boolean; semestreAtual: string;
+  abrir: (id: string) => void; trocarSemestre: () => void; voltarAoAtual: () => void;
+};
+
+export function ListaTurmas({ turmas, semestre, ehAtual, semestreAtual, abrir, trocarSemestre, voltarAoAtual }: PropsLista) {
   return (
     <View style={{ gap: 16 }}>
-      <Title>Turmas {dados.aluno.semestre}</Title>
-      {dados.turmas.map((t) => (
+      <Pressable onPress={trocarSemestre} accessibilityRole="button" accessibilityLabel={`Turmas ${semestre}. Toque para escolher outro semestre`} style={s.cab}>
+        <Title>Turmas {semestre}</Title>
+        <Text style={s.seta}>▾</Text>
+      </Pressable>
+      {!ehAtual && (
+        <View style={s.faixa}>
+          <Text style={s.faixaT}>Semestre anterior: só consulta (materiais, notas e frequência daquela época).</Text>
+          <Chip label={`Voltar para ${semestreAtual}`} onPress={voltarAoAtual} />
+        </View>
+      )}
+      {!turmas.length && <Card><Text style={s.meta}>Nenhuma turma neste semestre.</Text></Card>}
+      {turmas.map((t) => (
         <Pressable key={t.id} onPress={() => abrir(t.id)} accessibilityRole="button" style={s.item}>
           <View style={[s.bar, { backgroundColor: t.cor }]} />
           <View style={{ flex: 1, gap: 4, paddingVertical: 16 }}>
             <Text style={s.name}>{t.nome}</Text>
-            <Text style={s.meta}>{t.dias} · {t.local}</Text>
+            <Text style={s.meta}>{[t.dias, t.local].filter(Boolean).join(' · ')}</Text>
           </View>
         </Pressable>
       ))}
@@ -24,13 +39,15 @@ export function ListaTurmas({ dados, abrir }: { dados: Dados; abrir: (id: string
   );
 }
 
-export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id: string; detalhes: DetTurma[] | null; voltar: () => void }) {
+type PropsDetalhe = { turmas: Turma[]; tarefas: Tarefa[]; id: string; detalhes: DetTurma[] | null; erroDetalhes?: string | null; voltar: () => void };
+
+export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erroDetalhes, voltar }: PropsDetalhe) {
   // hooks sempre antes de qualquer return (regra do React)
   const [visual, setVisual] = useState<Visual | null>(null);
   const [baixando, setBaixando] = useState<string | null>(null);
-  const t = dados.turmas.find((x) => x.id === id);
+  const t = turmas.find((x) => x.id === id);
   if (!t) return null;
-  const tarefas = dados.tarefas.filter((x) => x.turmaId === id);
+  const tarefas = todasTarefas.filter((x) => x.turmaId === id);
   const det = detalhes?.find((x) => x.turmaId === id);
   const tocar = async (it: ItemTopico, modo: 'abrir' | 'salvar') => {
     if (baixando) return;
@@ -51,9 +68,10 @@ export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id
         {!!det?.professores?.length && <Text style={s.prof}>{det.professores.join(' · ')}</Text>}
       </View>
       <Card>
-        <Row label="Local" value={t.local} />
+        {!!t.local && <Row label="Local" value={t.local} />}
         <Row label="Dias" value={t.dias} />
-        <Row label="Período" value={t.periodo} />
+        <Row label="Período" value={t.periodo || '—'} />
+        {!!t.notas?.resultado && <Row label="Resultado" value={`${t.notas.resultado}${t.notas.situacao ? ` · ${t.notas.situacao}` : ''}`} />}
         <Row label="Unidade 1" value={t.notas?.u1 || '—'} />
         <Row label="Unidade 2" value={t.notas?.u2 || '—'} />
         <Row label="AV1 / AV2 / AV3" value={det?.avaliacoes ? [det.avaliacoes.av1, det.avaliacoes.av2, det.avaliacoes.av3].map((n) => n || '—').join(' / ') : '—'} />
@@ -66,7 +84,8 @@ export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id
       )}
       <PlanoPrograma turmaId={t.id} />
       <Text style={s.sec}>Postagens do professor</Text>
-      {!detalhes && <Text style={s.meta}>Carregando postagens…</Text>}
+      {!detalhes && !erroDetalhes && <Text style={s.meta}>Carregando postagens…</Text>}
+      {!detalhes && !!erroDetalhes && <Card><Text style={s.meta}>{erroDetalhes}</Text></Card>}
       {detalhes && !(det?.topicos?.length) && <Card><Text style={s.meta}>Nenhuma postagem encontrada nesta turma.</Text></Card>}
       {(det?.novidades?.length ?? 0) > 0 && (
         <Card>
@@ -112,6 +131,10 @@ export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id
 }
 
 const s = themed(() => ({
+  cab: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start', minHeight: 44 },
+  seta: { fontFamily: fonts.bold, fontSize: 20, color: colors.accent },
+  faixa: { backgroundColor: colors.warnBg, borderRadius: 20, padding: 16, gap: 10 },
+  faixaT: { fontFamily: fonts.body, fontSize: 14, color: colors.ink },
   item: { flexDirection: 'row', gap: 14, backgroundColor: colors.card, borderRadius: 20, paddingHorizontal: 16, alignItems: 'stretch' },
   bar: { width: 6, borderRadius: 3, marginVertical: 16 },
   name: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
