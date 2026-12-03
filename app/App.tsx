@@ -131,7 +131,7 @@ const s = themed(() => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   retry: { marginTop: 16, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: colors.accent, justifyContent: 'center' },
   retryText: { fontFamily: fonts.bold, color: '#fff' },
-  err: { fontFamily: fonts.semi, color: colors.dangerInk },
+  err: { fontFamily: fonts.semi, color: colors.dangerInk, textAlign: 'center', paddingHorizontal: 32, fontSize: 15, lineHeight: 22 },
   tabs: { flexDirection: 'row', backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8, paddingHorizontal: 8 },
   tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { fontFamily: fonts.semi, fontSize: 11 },
