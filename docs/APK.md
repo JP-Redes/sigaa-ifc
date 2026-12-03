@@ -8,7 +8,7 @@ O Expo Go serve para desenvolver, não para distribuir.
 
 Todo APK precisa ser assinado. O Android só aceita uma atualização por cima do app instalado se ela vier **assinada com a mesma chave**, e é isso que impede alguém de distribuir um "SIGAA IFC" falso que instala por cima do verdadeiro.
 
-> Por padrão, o `expo prebuild` assina o release com a chave de debug do modelo do Expo, que é **pública** (igual em todos os projetos, senha `android`). O plugin [`app/plugins/assinatura-android.js`](../app/plugins/assinatura-android.js) troca isso pela chave do projeto, e o workflow **falha** se a chave não estiver configurada e confere a assinatura antes de publicar.
+> Por padrão, o `expo prebuild` assina o release com a chave de debug do modelo do Expo, que é **pública** (igual em todos os projetos, senha `android`). No GitHub Actions, o workflow primeiro testa a chave (alias, senha e uma assinatura de teste, em segundos), compila e então assina o APK com o `apksigner` usando a chave do projeto. Ele **falha** se a chave não estiver configurada e confere a assinatura antes de publicar. Para builds locais, o plugin [`app/plugins/assinatura-android.js`](../app/plugins/assinatura-android.js) faz o Gradle usar a chave indicada por `ANDROID_KEYSTORE_PATH`.
 
 Na sua máquina (precisa do Java; o `keytool` vem junto):
 
