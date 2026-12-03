@@ -28,7 +28,7 @@ function urlSegura(u: string): string {
   return p.toString();
 }
 
-export type Visual = { uri: string; tipo: 'imagem' | 'video'; titulo: string };
+export type Visual = { uri: string; tipo: 'imagem' | 'video'; titulo: string; mime?: string };
 
 const MIME: Record<string, string> = {
   pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
@@ -38,23 +38,51 @@ const MIME: Record<string, string> = {
   ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   zip: 'application/zip', txt: 'text/plain', csv: 'text/csv',
 };
-const ext = (nome: string) => nome.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '';
+const ext = (nome: string) => (nome.includes('.') ? nome.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '' : '');
+const EXT_DO_MIME = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e]));
+
+/**
+ * Tipo do arquivo: pela extensão do título; sem extensão, pelo content-type que o SIGAA mandou
+ * ou pela extensão do nome original (content-disposition).
+ */
+function tipoDe(titulo: string, cabecalhos: Record<string, string> = {}): string | undefined {
+  const porNome = MIME[ext(titulo)];
+  if (porNome) return porNome;
+  const cab = (nome: string) => Object.entries(cabecalhos).find(([k]) => k.toLowerCase() === nome)?.[1] ?? '';
+  const ct = cab('content-type').split(';')[0].trim().toLowerCase();
+  if (ct && ct !== 'application/octet-stream') return ct;
+  const original = cab('content-disposition').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1];
+  if (!original) return undefined;
+  try { return MIME[ext(decodeURIComponent(original))]; } catch { return MIME[ext(original)]; }
+}
+
+export type Baixado = { uri: string; mime?: string };
 
 /** Baixa o arquivo pelo backend (que usa a sessão do SIGAA) para o cache do aparelho. */
-export async function baixar(it: ItemTopico, turmaId: string): Promise<string> {
+export async function baixar(it: ItemTopico, turmaId: string): Promise<Baixado> {
   if (!API_URL || !it.arquivo) throw new Error('Arquivo indisponível');
   const token = await lerToken();
   const nome = it.titulo.replace(/[^\w.\- ()À-ÿ]/g, '_').slice(0, 120) || 'arquivo';
   const destino = `${FileSystem.cacheDirectory}${PREFIXO}${Date.now()}-${nome}`;
   const url = `${API_URL}/arquivo?id=${encodeURIComponent(it.arquivo)}&turma=${encodeURIComponent(turmaId)}`;
   const r = await FileSystem.downloadAsync(url, destino, { headers: token ? { authorization: `Bearer ${token}` } : {} });
-  if (r.status !== 200) throw new Error(r.status === 401 ? 'Sessão expirada. Entre novamente.' : 'Não foi possível baixar o arquivo.');
-  return r.uri;
+  if (r.status !== 200) {
+    await FileSystem.deleteAsync(destino, { idempotent: true }).catch(() => {});
+    throw new Error(r.status === 401 ? 'Sessão expirada. Entre novamente.' : 'Não foi possível baixar o arquivo.');
+  }
+  const mime = tipoDe(it.titulo, r.headers);
+  // sem extensão no nome, o leitor do celular não sabe o que abrir: acrescenta a do tipo recebido
+  if (!ext(it.titulo) && mime && EXT_DO_MIME[mime]) {
+    const comExt = `${destino}.${EXT_DO_MIME[mime]}`;
+    await FileSystem.moveAsync({ from: r.uri, to: comExt });
+    return { uri: comExt, mime };
+  }
+  return { uri: r.uri, mime };
 }
 
 /** Salvar/compartilhar: abre a folha do sistema (Salvar em arquivos, WhatsApp, Drive, etc.). */
-export async function compartilhar(uri: string, titulo: string) {
-  const mimeType = MIME[ext(titulo)];
+export async function compartilhar(uri: string, titulo: string, mime?: string) {
+  const mimeType = mime ?? MIME[ext(titulo)];
   if (!(await Sharing.isAvailableAsync())) throw new Error('Compartilhamento indisponível neste aparelho.');
   await Sharing.shareAsync(uri, { mimeType, dialogTitle: titulo });
 }
@@ -65,22 +93,22 @@ export async function compartilhar(uri: string, titulo: string) {
  */
 export async function abrir(it: ItemTopico, turmaId: string): Promise<Visual | null> {
   if (it.url) { await Linking.openURL(urlSegura(it.url)); return null; }
-  const uri = await baixar(it, turmaId);
-  const e = ext(it.titulo);
-  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(e)) return { uri, tipo: 'imagem', titulo: it.titulo };
-  if (['mp4', 'mov', 'webm', 'm4v'].includes(e)) return { uri, tipo: 'video', titulo: it.titulo };
-  await abrirArquivoLocal(uri, it.titulo);
+  const { uri, mime } = await baixar(it, turmaId);
+  if (mime?.startsWith('image/') && mime !== 'image/svg+xml') return { uri, tipo: 'imagem', titulo: it.titulo, mime };
+  if (mime?.startsWith('video/')) return { uri, tipo: 'video', titulo: it.titulo, mime };
+  await abrirArquivoLocal(uri, it.titulo, mime);
   return null;
 }
 
 /** Abre um arquivo já no aparelho: leitor do celular no Android; senão, a folha de compartilhamento. */
-export async function abrirArquivoLocal(uri: string, titulo: string) {
+export async function abrirArquivoLocal(uri: string, titulo: string, mime?: string) {
+  const tipo = mime ?? MIME[ext(titulo)];
   if (Platform.OS === 'android') {
     try {
       const data = await FileSystem.getContentUriAsync(uri);
-      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data, flags: 1, type: MIME[ext(titulo)] ?? '*/*' });
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data, flags: 1, type: tipo ?? '*/*' });
       return;
     } catch { /* sem app para abrir: cai na folha de compartilhamento */ }
   }
-  await compartilhar(uri, titulo);
+  await compartilhar(uri, titulo, tipo);
 }

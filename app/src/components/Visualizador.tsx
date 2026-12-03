@@ -1,4 +1,3 @@
-import React from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Visual } from '../data/arquivos';

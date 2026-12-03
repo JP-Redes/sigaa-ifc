@@ -60,7 +60,6 @@ export class Sessoes<T> {
   private m = new Map<string, Entrada<T>>();
   constructor(private o: { max: number; porUsuario: number; ociosoMs: number; absolutoMs: number }) {}
 
-  get tamanho() { return this.m.size; }
 
   criar(usuario: string, valor: T): string {
     this.varrer();

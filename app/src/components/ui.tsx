@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, Text, View, ViewStyle } from 'react-native';
 import { colors, fonts, themed } from '../theme';
 
 export const Title = ({ children }: { children: React.ReactNode }) => (
