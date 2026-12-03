@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { Card, Chip, Title } from '../components/ui';
 import { carregarAgenda, salvarAgenda } from '../data/agenda';

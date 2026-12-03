@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { Card, Chip, Row, Title } from '../components/ui';
 import { PlanoPrograma } from '../components/PlanoPrograma';
 import { Visualizador } from '../components/Visualizador';
@@ -25,17 +25,18 @@ export function ListaTurmas({ dados, abrir }: { dados: Dados; abrir: (id: string
 }
 
 export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id: string; detalhes: DetTurma[] | null; voltar: () => void }) {
+  // hooks sempre antes de qualquer return (regra do React)
+  const [visual, setVisual] = useState<Visual | null>(null);
+  const [baixando, setBaixando] = useState<string | null>(null);
   const t = dados.turmas.find((x) => x.id === id);
   if (!t) return null;
   const tarefas = dados.tarefas.filter((x) => x.turmaId === id);
   const det = detalhes?.find((x) => x.turmaId === id);
-  const [visual, setVisual] = useState<Visual | null>(null);
-  const [baixando, setBaixando] = useState<string | null>(null);
   const tocar = async (it: ItemTopico, modo: 'abrir' | 'salvar') => {
     if (baixando) return;
     setBaixando(it.titulo);
     try {
-      if (modo === 'salvar' && it.arquivo) await compartilhar(await baixar(it, t.id), it.titulo);
+      if (modo === 'salvar' && it.arquivo) { const b = await baixar(it, t.id); await compartilhar(b.uri, it.titulo, b.mime); }
       else setVisual(await abrirItem(it, t.id));
     } catch (e) { Alert.alert('Não foi possível abrir', (e as Error).message); }
     finally { setBaixando(null); }
@@ -105,7 +106,7 @@ export function DetalheTurma({ dados, id, detalhes, voltar }: { dados: Dados; id
           <Text style={s.name}>{x.nome}</Text>
         </Card>
       ))}
-      <Visualizador item={visual} onFechar={() => setVisual(null)} onSalvar={() => visual && compartilhar(visual.uri, visual.titulo).catch((e) => Alert.alert('Não foi possível salvar', (e as Error).message))} />
+      <Visualizador item={visual} onFechar={() => setVisual(null)} onSalvar={() => visual && compartilhar(visual.uri, visual.titulo, visual.mime).catch((e) => Alert.alert('Não foi possível salvar', (e as Error).message))} />
     </View>
   );
 }
