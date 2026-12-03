@@ -57,12 +57,34 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$ALIAS"
-          {
-            echo "ANDROID_KEYSTORE_PATH=$KS"
-            echo "ANDROID_KEY_ALIAS=$ALIAS"
-          } >> "$GITHUB_ENV"
+          TIPO=$(printf '%s\n' "$LISTA" | awk -v a="$ALIAS" '/^Alias name: /{x=($0=="Alias name: " a)} x && /^Entry type: /{sub(/^Entry type: /,""); print; exit}')
+          if [ "$TIPO" != "PrivateKeyEntry" ]; then
+            echo "::error::O alias da keystore não é uma chave privada (tipo: ${TIPO:-desconhecido}). Gere a chave com 'keytool -genkeypair' (docs/APK.md)."
+            exit 1
+          fi
+
           # PKCS12 usa a mesma senha para o arquivo e para a chave; ANDROID_KEY_PASSWORD só vale se existir
-          if [ -n "$KEY_PASSWORD" ]; then echo "::add-mask::$KEY_PASSWORD"; echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"; fi
+          KP="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          echo "::add-mask::$KP"
+
+          # Teste real da chave (assina um arquivo pequeno): erro de senha/chave aparece aqui, não depois de 10 min de build
+          T=$(mktemp -d); echo teste > "$T/t.txt"; (cd "$T" && jar cf t.jar t.txt)
+          if ! SAIDA=$(SP="$KEYSTORE_PASSWORD" KPW="$KP" LC_ALL=C jarsigner -keystore "$KS" -storepass:env SP -keypass:env KPW "$T/t.jar" "$ALIAS" 2>&1); then
+            echo "$SAIDA" | grep -v -F -- "$KEYSTORE_PASSWORD" | head -5
+            if [ -n "$KEY_PASSWORD" ]; then
+              echo "::error::Não consegui usar a chave. Confira ANDROID_KEY_PASSWORD (ou apague esse secret: em PKCS12 a senha da chave é a mesma do arquivo)."
+            else
+              echo "::error::Não consegui usar a chave com a senha do arquivo. Se a chave tem senha própria, crie o secret ANDROID_KEY_PASSWORD."
+            fi
+            exit 1
+          fi
+          rm -rf "$T"
+          echo "Chave conferida: alias encontrado, senha certa, assinatura de teste ok."
+          # nomes próprios (não os do plugin do Gradle): quem assina o APK é o apksigner, no passo depois do build
+          {
+            echo "SIGN_KS=$KS"
+            echo "SIGN_ALIAS=$ALIAS"
+          } >> "$GITHUB_ENV"
       - name: Gerar projeto Android nativo
         run: npx expo prebuild --platform android --no-install
       - uses: gradle/actions/setup-gradle@v4
@@ -70,14 +92,19 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon
         working-directory: app/android
         env:
-          # alias e senha da chave vêm do passo anterior (GITHUB_ENV), já conferidos
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           # cada execução gera um versionCode maior, então o APK novo instala por cima do anterior
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-      - name: Nomear APK
+      - name: Assinar o APK com a chave do projeto
+        env:
+          SIGN_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          # O Gradle entrega o APK alinhado; o apksigner troca a assinatura dele pela chave do projeto (v1, v2 e v3)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           mkdir -p ../out
-          cp android/app/build/outputs/apk/release/app-release.apk ../out/sigaa-ifc-${GITHUB_REF_NAME//\//-}.apk
+          "$APKSIGNER" sign --ks "$SIGN_KS" --ks-key-alias "$SIGN_ALIAS" \
+            --ks-pass env:SIGN_STORE_PASSWORD --key-pass env:SIGN_KEY_PASSWORD \
+            --out "../out/sigaa-ifc-${GITHUB_REF_NAME//\//-}.apk" android/app/build/outputs/apk/release/app-release.apk
       - name: Conferir assinatura (não pode ser a chave de debug)
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
