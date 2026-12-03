@@ -27,7 +27,7 @@ gh secret set ANDROID_KEYSTORE_PASSWORD      # cola a senha
 gh secret set ANDROID_KEY_ALIAS --body sigaa-ifc
 ```
 
-`ANDROID_KEY_PASSWORD` é opcional (se não existir, usa a mesma senha do arquivo).
+`ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD` são opcionais: se a keystore tiver uma chave só, o workflow descobre o alias sozinho (e ignora espaços ou quebras de linha coladas por engano), e a senha da chave é a mesma do arquivo.
 
 **Guarde o `sigaa-ifc.keystore` e a senha num lugar seguro fora do repositório** (gerenciador de senhas, pendrive). Se perder a chave, nenhum APK novo instala por cima: todo mundo vai precisar desinstalar e instalar de novo. Nunca faça commit dela (o `.gitignore` já ignora `*.keystore`, `*.jks` e `*.b64`).
 
