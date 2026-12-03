@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { Card, Stat, Title } from '../components/ui';
+import { DadosPessoaisCard, Documentos } from '../components/PerfilExtras';
 import { Dados } from '../data/types';
 import { colors, fonts, themed, useTema } from '../theme';
 
@@ -25,6 +26,8 @@ export default function Perfil({ dados, aoSair }: { dados: Dados; aoSair: () => 
         <Stat label="MC" value={a.mc} />
         <Stat label="IRA" value={a.ira} />
       </View>
+      <Documentos />
+      <DadosPessoaisCard />
       <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 }}>
         <Text style={s.name}>Tema escuro</Text>
         <Switch value={escuro} onValueChange={alternar} accessibilityLabel="Tema escuro" trackColor={{ true: colors.accent, false: colors.line }} thumbColor="#fff" />

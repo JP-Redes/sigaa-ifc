@@ -14,8 +14,10 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 
 - **Início:** aula de hoje, semana, próximas atividades e média
 - **Turmas:** professor, notas, frequência e postagens, com **Abrir** e **Baixar** para os materiais
+- **Agenda:** aulas da semana, prazos e suas próprias marcações (provas, trabalhos, lembretes), salvas só no celular
+- **Plano de ensino e programa** de cada turma: cronograma, avaliações, ementa, objetivos e conteúdo
 - **Notas e frequência:** faltas por dia e limite de 25%
-- **Perfil:** progresso do curso, MC/IRA e **tema escuro**
+- **Perfil:** progresso do curso, MC/IRA, **documentos** (comprovante de matrícula, declaração de vínculo, atestado de frequência), dados pessoais e **tema escuro**
 
 ## Telas
 
@@ -25,9 +27,9 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 |:--:|:--:|:--:|:--:|
 | <img src="docs/img/login.png" width="180"> | <img src="docs/img/inicio.png" width="180"> | <img src="docs/img/arquivos.png" width="180"> | <img src="docs/img/notas.png" width="180"> |
 
-| Frequência | Perfil | Início (escuro) | Notas (escuro) |
+| Agenda | Documentos | Frequência | Início (escuro) |
 |:--:|:--:|:--:|:--:|
-| <img src="docs/img/frequencia.png" width="180"> | <img src="docs/img/perfil.png" width="180"> | <img src="docs/img/inicio-escuro.png" width="180"> | <img src="docs/img/notas-escuro.png" width="180"> |
+| <img src="docs/img/agenda.png" width="180"> | <img src="docs/img/perfil-documentos.png" width="180"> | <img src="docs/img/frequencia.png" width="180"> | <img src="docs/img/inicio-escuro.png" width="180"> |
 
 ## Como funciona
 

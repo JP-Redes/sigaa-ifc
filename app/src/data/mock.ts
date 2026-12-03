@@ -62,3 +62,33 @@ export const mockDetalhes: DetalheTurma[] = [
   { turmaId: 'web', professores: ['RAFAEL COSTA MENDES'], andamento: { ministradas: '60', total: '72', pct: '83' }, avaliacoes: { av1: '', av2: '', av3: '', nota: '', reposicao: '' },
     frequencia: { presencas: '60', aulasRegistradas: '60', pctRegistradas: '100', aulasCH: '72', pctCH: '83', dias: dias(['07/08', 0]) } },
 ];
+
+export const mockExtras: import('./types').TurmaExtras = {
+  plano: {
+    metodologia: 'A disciplina será desenvolvida por meio de aulas expositivas, atividades práticas em laboratório e trabalho final.',
+    avaliacao: 'Duas provas escritas e um trabalho final com apresentação.',
+    atendimento: 'Terças-feiras, das 17h00 às 18h45.',
+    cronograma: [
+      { inicio: '04/08/2026', fim: '04/08/2026', descricao: 'Introdução ao Cabeamento Estruturado' },
+      { inicio: '11/08/2026', fim: '11/08/2026', descricao: 'Perturbações e parâmetros elétricos' },
+      { inicio: '18/08/2026', fim: '18/08/2026', descricao: 'Cabeamento metálico e normas' },
+    ],
+    avaliacoes: [{ data: '29/09/2026', descricao: 'Avaliação 01' }, { data: '03/11/2026', descricao: 'Avaliação 02' }],
+    basicas: [{ tipo: 'Livro', descricao: 'AUTOR, A. Redes de computadores e a Internet. São Paulo: Pearson, 2006.' }],
+    complementares: [{ tipo: 'Livro', descricao: 'OUTRO, B. Cabling: the complete guide to network wiring. 2010.' }],
+  },
+  programa: {
+    componente: 'ENG1721 - CABEAMENTO ESTRUTURADO', cargaHoraria: '90 horas', unidade: 'CAMPUS SOMBRIO', tipo: 'DISCIPLINA', modalidade: 'Presencial', periodo: '2026.2',
+    ementa: 'Conceitos básicos de cabeamento estruturado, normas, meios de transmissão, projeto, certificação e documentação.',
+    objetivos: 'Implementar cabeamento estruturado seguindo as normas vigentes e interpretar relatórios de certificação.',
+    conteudo: 'UNIDADE 1 - Meios de transmissão\n1.1 Cabos metálicos\n1.2 Fibras ópticas\n\nUNIDADE 2 - Normas e projeto\n2.1 Normas ABNT e TIA/EIA',
+  },
+};
+
+export const mockPerfil: import('./types').DadosPessoais = {
+  secoes: [
+    { titulo: 'Dados gerais', campos: [{ rotulo: 'Matrícula', valor: '2024000001' }, { rotulo: 'Nome', valor: 'MARIA SOUZA LIMA' }, { rotulo: 'Curso', valor: 'REDES DE COMPUTADORES' }, { rotulo: 'Nacionalidade', valor: 'Brasileira' }] },
+    { titulo: 'Documentos', campos: [{ rotulo: 'CPF', valor: '*********00' }, { rotulo: 'RG', valor: '*****00' }] },
+    { titulo: 'Endereço', campos: [{ rotulo: 'Bairro', valor: 'Centro' }, { rotulo: 'Cidade', valor: 'Sombrio' }] },
+  ],
+};

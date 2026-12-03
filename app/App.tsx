@@ -10,21 +10,23 @@ import { limparCache } from './src/data/arquivos';
 import Login from './src/screens/Login';
 import { Dados, DetalheTurma as DetTurma } from './src/data/types';
 import { aplicarTema, colors, fonts, TemaContext, themed } from './src/theme';
-import { IconBook, IconChart, IconHome, IconUser, IconCalendar } from './src/components/Icons';
+import { IconBook, IconChart, IconClock, IconHome, IconUser, IconCalendar } from './src/components/Icons';
 import Home from './src/screens/Home';
 import { DetalheTurma, ListaTurmas } from './src/screens/Turmas';
 import Tarefas from './src/screens/Tarefas';
 import Notas from './src/screens/Notas';
 import Frequencia from './src/screens/Frequencia';
 import Perfil from './src/screens/Perfil';
+import Agenda from './src/screens/Agenda';
 import { Chip } from './src/components/ui';
 
-type Aba = 'home' | 'turmas' | 'notas' | 'frequencia' | 'tarefas' | 'perfil';
+type Aba = 'home' | 'turmas' | 'agenda' | 'notas' | 'frequencia' | 'tarefas' | 'perfil';
 const ABAS: { id: Aba; label: string; Icon: typeof IconHome }[] = [
   { id: 'home', label: 'Início', Icon: IconHome },
   { id: 'turmas', label: 'Turmas', Icon: IconBook },
+  { id: 'agenda', label: 'Agenda', Icon: IconCalendar },
   { id: 'notas', label: 'Notas', Icon: IconChart },
-  { id: 'frequencia', label: 'Frequência', Icon: IconCalendar },
+  { id: 'frequencia', label: 'Frequência', Icon: IconClock },
   { id: 'perfil', label: 'Perfil', Icon: IconUser },
 ];
 
@@ -72,11 +74,12 @@ function Shell() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
-      <ScrollView contentContainerStyle={s.scroll}>
+      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} />}
         {aba === 'turmas' && (turmaId
           ? <DetalheTurma dados={dados} id={turmaId} detalhes={detalhes} voltar={() => setTurmaId(null)} />
           : <ListaTurmas dados={dados} abrir={setTurmaId} />)}
+        {aba === 'agenda' && <Agenda dados={dados} />}
         {aba === 'notas' && <Notas dados={dados} detalhes={detalhes} />}
         {aba === 'frequencia' && <Frequencia dados={dados} detalhes={detalhes} erro={erroDet} />}
         {aba === 'tarefas' && <><Chip label="← Início" onPress={() => ir('home')} /><View style={{ height: 12 }} /><Tarefas dados={dados} /></>}

@@ -33,3 +33,18 @@ export type DetalheTurma = {
   turmaId: string; frequencia?: Frequencia; avaliacoes?: Avaliacoes; andamento?: Andamento;
   topicos?: Topico[]; novidades?: Novidade[]; professores?: string[];
 };
+
+// Conteúdo sob demanda da turma e do perfil (mesmo formato da API: GET /turma e GET /perfil).
+export type Cronograma = { inicio: string; fim: string; descricao: string };
+export type Referencia = { tipo: string; descricao: string };
+export type PlanoEnsino = {
+  metodologia?: string; avaliacao?: string; atendimento?: string;
+  cronograma: Cronograma[]; avaliacoes: { data: string; descricao: string }[]; basicas: Referencia[]; complementares: Referencia[];
+};
+export type Programa = {
+  componente?: string; cargaHoraria?: string; unidade?: string; tipo?: string; modalidade?: string; periodo?: string;
+  ementa?: string; objetivos?: string; conteudo?: string;
+};
+export type TurmaExtras = { plano?: PlanoEnsino; programa?: Programa };
+export type DadosPessoais = { secoes: { titulo: string; campos: { rotulo: string; valor: string }[] }[] };
+export type TipoDocumento = 'vinculo' | 'frequencia' | 'comprovante';
