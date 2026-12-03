@@ -85,6 +85,17 @@ jobs:
             echo "SIGN_KS=$KS"
             echo "SIGN_ALIAS=$ALIAS"
           } >> "$GITHUB_ENV"
+      - name: Versão do app a partir da tag (v1.2.3 -> 1.2.3)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSAO="${GITHUB_REF_NAME#v}"
+          if ! printf '%s' "$VERSAO" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::A tag $GITHUB_REF_NAME não está no formato vX.Y.Z"; exit 1
+          fi
+          ANTES=$(node -p "require('./app.json').expo.version")
+          node -e "const fs=require('fs');for(const f of ['app.json','package.json']){const j=JSON.parse(fs.readFileSync(f,'utf8'));(f==='app.json'?j.expo:j).version=process.argv[1];fs.writeFileSync(f,JSON.stringify(j,null,2)+'\\n')}" "$VERSAO"
+          [ "$ANTES" != "$VERSAO" ] && echo "::warning::app.json dizia $ANTES; o APK sai como $VERSAO (o número da tag). Atualize o app.json no main."
+          echo "Versão do APK: $VERSAO"
       - name: Gerar projeto Android nativo
         run: npx expo prebuild --platform android --no-install
       - uses: gradle/actions/setup-gradle@v4
