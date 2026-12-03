@@ -56,6 +56,16 @@ test('sessões: limite total, limite por usuário, formato do token e vida máxi
 });
 
 // ---- API de ponta a ponta contra um SIGAA falso (sem rede externa) ----
+// páginas da turma virtual no SIGAA falso (só o necessário para os parsers)
+const MENU_AVA = ['Frequência', 'Ver Notas', 'Participantes', 'Plano de Ensino']
+  .map((m) => `<a onclick="jsfcljs(document.getElementById('formAva'),{'menu':'${m}'},'');">${m}</a>`).join(' ');
+const PAGINAS_AVA: Record<string, string> = {
+  'Frequência': '<table><tr><td>05/08/2026</td><td>Presente</td></tr><tr><td>12/08/2026</td><td>2 Faltas</td></tr></table>Número de Aulas definidas pela CH do Componente: 80',
+  'Ver Notas': '<table><tr><td>20240001</td><td>ALUNO</td><td>8,0</td><td>7,5</td><td></td><td>7,7</td><td></td><td></td><td></td><td></td></tr></table>',
+  'Participantes': '<fieldset><legend>Docentes (1)</legend></fieldset><table class="participantes"><tr><td></td><td><strong>PROF FULANO</strong><br>Departamento: CAMPUS SOMBRIO Usuário: fulano</td></tr></table>',
+  'Plano de Ensino': '<table><tr><th>Metodologia</th><td>Aulas práticas</td></tr></table>',
+};
+const pedidos = { abrirTurma: 0, ava: 0 };
 let fake: http.Server; let png: Buffer; let app: Awaited<ReturnType<typeof import('./app.js').criarApp>>;
 before(async () => {
   // "foto" grande, como as do SIGAA (ruído não comprime bem)
@@ -67,6 +77,12 @@ before(async () => {
       if (req.url?.startsWith('/shared/verFoto')) { res.setHeader('content-type', 'image/png'); res.end(png); return; }
       if (req.url?.startsWith('/sigaa/portais/discente/discente.jsf')) {
         if (req.method === 'POST') {
+          if (new URLSearchParams(corpo).get('abrir') === 'redes') {
+            pedidos.abrirTurma++;
+            res.setHeader('content-type', 'text/html; charset=utf-8');
+            res.end(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}<div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3></div></body></html>`);
+            return;
+          }
           const acao = new URLSearchParams(corpo).get('jscook_action') ?? '';
           if (acao.includes('declaracaoVinculo')) { res.setHeader('content-type', 'application/pdf'); res.end(Buffer.from('%PDF-1.4 fictício')); return; }
           res.setHeader('content-type', 'text/html; charset=iso-8859-1');
@@ -76,7 +92,14 @@ before(async () => {
           return;
         }
         res.setHeader('content-type', 'text/html; charset=iso-8859-1');
-        res.end(`<html><body>Menu Discente<form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        res.end(`<html><body>Menu Discente<form id="form_turma" action="/sigaa/portais/discente/discente.jsf"></form><table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('form_turma'),{'abrir':'redes'},'');">REDES DE COMPUTADORES</a></td><td>Sala 5</td><td>3N12 (01/08/2026 - 01/12/2026)</td></tr></table><form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        return;
+      }
+      if (req.url?.startsWith('/sigaa/ava/index.jsf')) {
+        pedidos.ava++;
+        res.setHeader('content-type', 'text/html; charset=iso-8859-1');
+        const pagina = PAGINAS_AVA[new URLSearchParams(corpo).get('menu') ?? ''] ?? '';
+        res.end(Buffer.from(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}${pagina}</body></html>`, 'latin1'));
         return;
       }
       res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -140,11 +163,20 @@ test('API: 5 senhas erradas bloqueiam o usuário, mesmo vindo de IPs diferentes'
   assert.equal((await login('outro.aluno', 'certa', '3.3.3.100')).statusCode, 200, 'outros usuários não são afetados');
 });
 
-test('API: limite de 5 logins por minuto por IP', async () => {
+test('API: limite de 30 logins por minuto por IP (folga para a turma no Wi-Fi do campus)', async () => {
   const codigos: number[] = [];
-  for (let i = 0; i < 7; i++) codigos.push((await login(`ip.limite${i}`, 'certa', '4.4.4.4')).statusCode);
-  assert.deepEqual(codigos.slice(0, 5), [200, 200, 200, 200, 200]);
-  assert.equal(codigos[5], 429);
+  for (let i = 0; i < 32; i++) codigos.push((await login(`ip.limite${i}`, 'certa', '4.4.4.4')).statusCode);
+  assert.ok(codigos.slice(0, 30).every((c) => c === 200), String(codigos));
+  assert.equal(codigos[30], 429);
+});
+
+test('API: logout aceita JSON vazio (como o app antigo manda) e JSON quebrado continua sendo recusado', async () => {
+  const { token } = (await login('quem.sai', 'certa', '2.2.2.3')).json();
+  const h = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  assert.equal((await app.inject({ method: 'POST', url: '/logout', headers: h })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}` } })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { 'content-type': 'application/json' }, payload: '{"usuario":' })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { 'content-type': 'application/json' }, payload: '{"__proto__":{"x":1},"usuario":"a.b.c","senha":"x"}' })).statusCode, 400);
 });
 
 test('API: id de arquivo e turma são validados', async () => {
@@ -210,4 +242,32 @@ test('API: documentos do portal — PDF repassado, comprovante sanitizado, recus
   const negado = await app.inject({ method: 'GET', url: '/documento?tipo=frequencia', headers: h });
   assert.equal(negado.statusCode, 403);
   assert.match(negado.json().erro, /não autorizado/i);
+});
+
+test('API: /detalhes abre cada turma uma vez só e /turma reaproveita os participantes do cache', async () => {
+  const { token } = (await login('quem.ve.turma', 'certa', '9.9.9.1')).json();
+  const h = { authorization: `Bearer ${token}` };
+  const me = await app.inject({ method: 'GET', url: '/me', headers: h });
+  assert.equal(me.statusCode, 200);
+  const turma = me.json().turmas[0];
+  assert.equal(turma.id, 'redes-de-computadores');
+
+  pedidos.abrirTurma = 0;
+  const det = await app.inject({ method: 'GET', url: '/detalhes', headers: h });
+  assert.equal(det.statusCode, 200);
+  const [d] = det.json();
+  assert.deepEqual(d.professores, ['PROF FULANO']);
+  assert.equal(d.frequencia.dias.length, 2, 'página em ISO-8859-1 lida com acentos');
+  assert.equal(d.avaliacoes.av1, '8,0');
+  assert.equal(pedidos.abrirTurma, 1, 'participantes vêm pelo menu da página já aberta, sem reabrir a turma');
+
+  const antes = pedidos.ava + pedidos.abrirTurma;
+  const part = await app.inject({ method: 'GET', url: `/turma?id=${turma.id}&secoes=participantes`, headers: h });
+  assert.equal(part.statusCode, 200);
+  assert.equal(part.json().participantes.docentes[0].nome, 'PROF FULANO');
+  assert.equal(pedidos.ava + pedidos.abrirTurma, antes, 'veio do cache, sem ir ao SIGAA');
+
+  const plano = await app.inject({ method: 'GET', url: `/turma?id=${turma.id}&secoes=plano`, headers: h });
+  assert.equal(plano.json().plano.metodologia, 'Aulas práticas');
+  assert.equal((await app.inject({ method: 'GET', url: '/turma?id=outra-turma&secoes=plano', headers: h })).statusCode, 400);
 });

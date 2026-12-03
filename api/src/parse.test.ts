@@ -115,6 +115,9 @@ test('id do arquivo vem do link jsfcljs da lista de materiais (HTML real)', () =
   assert.equal(idArquivo("jsfcljs(document.getElementById('menu'),{'a':'b'},'')"), undefined);
   const html = `<body><div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3><span><a href="#" onclick="${oc}">Aula 1.1 - Intro.pdf</a></span></div></body>`;
   assert.equal(parseConteudoTurma(html)[0].itens[0].arquivo, 'C237324C4A249C5B8CA1');
+  // material sem extensão no título (ou com "vídeo" no nome) continua baixável
+  const semExt = `<body><div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3><span><a href="#" onclick="${oc}">Slides da aula 1</a></span><span><a href="#" onclick="${oc}">Vídeo da aula gravada</a></span></div></body>`;
+  assert.deepEqual(parseConteudoTurma(semExt)[0].itens.map((i) => [i.tipo, i.arquivo]), [['arquivo', 'C237324C4A249C5B8CA1'], ['arquivo', 'C237324C4A249C5B8CA1']]);
 });
 
 test('professores: legenda "Docentes (N)" + table.participantes (HTML real)', () => {
