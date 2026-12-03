@@ -1,5 +1,4 @@
 import Fastify from 'fastify';
-import rateLimit from '@fastify/rate-limit';
 import { SigaaClient, SigaaError, lerLimitado } from './sigaa.js';
 import { decodificar } from './util.js';
 import { ErroHttp, Sessoes, Tentativas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
@@ -47,11 +46,9 @@ export async function criarApp() {
   const sessoes = new Sessoes<Sessao>({
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
   });
-  // Falhas de senha: por usuário (evita adivinhar a senha de alguém) e por IP (evita varrer vários usuários).
-  // O limite por IP é folgado de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público.
+  // Sem limite por IP (no Wi-Fi do campus a turma inteira sai pelo mesmo IP público). A proteção contra
+  // adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min, venha de onde vier.
   const falhasUsuario = new Tentativas(5, 15 * MIN);
-  const falhasIp = new Tentativas(num(process.env.MAX_FALHAS_IP, 50), 15 * MIN);
-  const loginsPorIp = num(process.env.MAX_LOGINS_IP, 30);
   let loginsAtivos = 0;
   let downloadsAtivos = 0;
 
@@ -67,8 +64,6 @@ export async function criarApp() {
       serializers: { req: (r) => ({ method: r.method, url: r.url.split('?')[0], ip: r.ip }) },
     },
   });
-
-  await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
 
   // JSON vazio vira "sem corpo" em vez de erro 400: as versões antigas do app mandam POST /logout assim.
   const jsonPadrao = app.getDefaultJsonParser('error', 'error');
@@ -113,16 +108,15 @@ export async function criarApp() {
     return s;
   }
 
-  app.get('/health', { config: { rateLimit: false } }, async () => ({ ok: true }));
+  app.get('/health', async () => ({ ok: true }));
 
-  app.post('/login', { config: { rateLimit: { max: loginsPorIp, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/login', async (req, reply) => {
     const cred = validarCredenciais(req.body);
     if (!cred) return reply.code(400).send({ erro: 'Usuário ou senha em formato inválido' });
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
 
     const chaveU = `u:${hmac(cred.usuario.toLowerCase())}`;
-    const chaveI = `ip:${req.ip}`;
-    const espera = Math.max(falhasUsuario.restante(chaveU), falhasIp.restante(chaveI));
+    const espera = falhasUsuario.restante(chaveU);
     if (espera > 0) {
       reply.header('retry-after', String(Math.ceil(espera / 1000)));
       return reply.code(429).send({ erro: 'Muitas tentativas. Tente novamente em alguns minutos.' });
@@ -134,7 +128,7 @@ export async function criarApp() {
     try {
       await client.login(cred.usuario, cred.senha); // a senha não é guardada em lugar nenhum
     } catch (e) {
-      if (e instanceof SigaaError && e.status === 401) { falhasUsuario.falha(chaveU); falhasIp.falha(chaveI); }
+      if (e instanceof SigaaError && e.status === 401) falhasUsuario.falha(chaveU);
       throw e;
     } finally { loginsAtivos--; }
     falhasUsuario.zerar(chaveU);

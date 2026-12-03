@@ -5,7 +5,7 @@
 **Login e senhas**
 - A senha só existe na memória durante o login no SIGAA: não é gravada, não vai para log e não fica na sessão.
 - Entrada validada: `usuario` e `senha` precisam ser texto, com tamanho e caracteres plausíveis (objetos, listas e lixo são recusados com 400 antes de falar com o SIGAA).
-- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); 50 falhas bloqueiam o IP; no máximo 30 tentativas de login por minuto por IP; no máximo 5 logins simultâneos. Assim a API não serve de ferramenta para adivinhar senhas de outros alunos. Os limites por IP são folgados de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público (ajuste com `MAX_LOGINS_IP` e `MAX_FALHAS_IP`).
+- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); no máximo 5 logins simultâneos no servidor. **Não há limite por IP**, de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público. O custo é que alguém pode testar até 4 senhas em cada um de muitos usuários diferentes sem ser barrado pelo IP.
 - Quando o SIGAA encerra a sessão dele, a sessão da API é apagada na hora (não fica uma sessão morta na memória).
 - Usuários ficam na memória só como HMAC com chave aleatória por processo.
 - Opcional: `ALLOWED_USERS=ana,bia` libera só esses usuários (bom para a fase de testes com a turma).
@@ -26,7 +26,7 @@
 **Infraestrutura**
 - Contêiner sem root, sistema de arquivos só leitura, sem capabilities, `no-new-privileges`, limites de memória/CPU/processos, logs rotacionados, sem porta publicada (só o nginx alcança a API).
 - Build reprodutível (`npm ci` com lockfile, sem scripts de instalação), Node 24 LTS. `npm audit`: 0 vulnerabilidades.
-- nginx: IP real do cliente vindo da Cloudflare (o cliente não consegue forjar `X-Forwarded-For`), limite de requisições por IP, só GET/POST, corpo de 4 KB, timeouts curtos, HSTS.
+- nginx: IP real do cliente vindo da Cloudflare (o cliente não consegue forjar `X-Forwarded-For`), só GET/POST, corpo de 4 KB, timeouts curtos, HSTS. Sem limite de requisições por IP (ver acima).
 
 **App**
 - Token no cofre do aparelho (`SecureStore`, só com aparelho desbloqueado, sem backup). Senha nunca é guardada e o campo é limpo após o login.
