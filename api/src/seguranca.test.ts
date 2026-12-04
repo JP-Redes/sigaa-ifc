@@ -20,23 +20,27 @@ test('lista de usuários permitidos é opcional e ignora maiúsculas', () => {
   assert.equal(usuarioPermitido('carlos', 'ana,bia'), false);
 });
 
+const bloqueado = (t: Tentativas, k: string) => t.restante(k) > 0;
+
 test('tentativas: bloqueia após o limite e libera ao zerar', () => {
   const t = new Tentativas(3, 60_000);
   for (let i = 0; i < 2; i++) t.falha('k');
-  assert.equal(t.bloqueado('k'), false);
+  assert.equal(bloqueado(t, 'k'), false);
   t.falha('k');
-  assert.equal(t.bloqueado('k'), true);
-  assert.equal(t.bloqueado('outra'), false);
+  assert.equal(bloqueado(t, 'k'), true);
+  assert.equal(bloqueado(t, 'outra'), false);
   t.zerar('k');
-  assert.equal(t.bloqueado('k'), false);
+  assert.equal(bloqueado(t, 'k'), false);
 });
 
-test('tentativas: memória limitada', () => {
+test('tentativas: memória limitada, e cheia continua bloqueando (sai a chave mais antiga)', () => {
   const t = new Tentativas(1, 60_000, 5);
   for (let i = 0; i < 100; i++) t.falha(`k${i}`);
   let bloqueadas = 0;
-  for (let i = 0; i < 100; i++) if (t.bloqueado(`k${i}`)) bloqueadas++;
-  assert.ok(bloqueadas <= 5);
+  for (let i = 0; i < 100; i++) if (bloqueado(t, `k${i}`)) bloqueadas++;
+  assert.equal(bloqueadas, 5);
+  assert.equal(bloqueado(t, 'k99'), true, 'a falha mais recente sempre conta');
+  assert.equal(bloqueado(t, 'k0'), false);
 });
 
 test('sessões: limite total, limite por usuário, formato do token e vida máxima', async () => {
@@ -198,11 +202,25 @@ test('API: logout aceita JSON vazio (como o app antigo manda) e JSON quebrado co
   assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { 'content-type': 'application/json' }, payload: '{"__proto__":{"x":1},"usuario":"a.b.c","senha":"x"}' })).statusCode, 400);
 });
 
+test('API: campus — muitas senhas erradas no mesmo IP não tiram o login de quem acerta', async () => {
+  for (let i = 0; i < 80; i++) assert.equal((await login(`chute${i}`, 'errada', '4.4.4.7')).statusCode, 401, `tentativa ${i}`);
+  assert.equal((await login('aluno.legitimo', 'certa', '4.4.4.7')).statusCode, 200);
+});
+
+test('API: campus — uma turma inteira entrando ao mesmo tempo não recebe "servidor ocupado"', async () => {
+  const r = await Promise.all(Array.from({ length: 15 }, (_, i) => login(`turma.junta${i}`, 'certa', '4.4.4.9')));
+  assert.deepEqual(r.map((x) => x.statusCode), Array(15).fill(200));
+});
+
 test('API: id de arquivo e turma são validados', async () => {
   const { token } = (await login('quem.baixa', 'certa', '5.5.5.5')).json();
   const h = { authorization: `Bearer ${token}` };
   assert.equal((await app.inject({ method: 'GET', url: '/arquivo?id=../../etc/passwd&turma=x', headers: h })).statusCode, 400);
   assert.equal((await app.inject({ method: 'GET', url: '/arquivo', headers: h })).statusCode, 400);
+  // id de arquivo válido, mas turma que não é do aluno (ou nenhuma): recusado antes de abrir qualquer coisa no SIGAA
+  for (const url of ['/arquivo?id=AAAAAAAAAA&turma=turma-de-outro-aluno', '/arquivo?id=AAAAAAAAAA', '/arquivo?id=AAAAAAAAAA&turma=banco-de-dados-2025-1']) {
+    assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
+  }
 });
 
 test('API: /turma e /foto exigem sessão e validam os parâmetros', async () => {
@@ -211,6 +229,7 @@ test('API: /turma e /foto exigem sessão e validam os parâmetros', async () => 
   const { token } = (await login('quem.consulta', 'certa', '6.6.6.6')).json();
   const h = { authorization: `Bearer ${token}` };
   for (const url of ['/turma', '/turma?id=../x', '/turma?id=ok&secoes=nada', '/turma?id=ok&secoes=plano,plano,x',
+    '/turma?id=ok&secoes=constructor', '/turma?id=ok&secoes=toString,__proto__',
     '/foto', '/foto?id=abc&key=abcdefgh', '/foto?id=123&key=../../x', '/foto?id=123&key=curta']) {
     assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
   }

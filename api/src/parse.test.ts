@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo } from './parse.js';
+import * as cheerio from 'cheerio';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo, titulo, turmasDoPortal } from './parse.js';
 
 // Turmas e avisos seguem o HTML real do portal (trecho verificado); as atividades seguem o HTML real (#avaliacao-portal).
 const portal = `<body>Semestre atual: 2026.2
@@ -40,15 +41,43 @@ const notas = `<body>2026.2<table class="tabelaRelatorio">
 test('horário SIGAA', () => {
   assert.deepEqual(parseHorario(['3N1234', '7N12']), { dias: 'Ter e Sáb noite', diaSemana: 'Ter' });
   assert.equal(parseHorario(['4N1234']).dias, 'Qua noite');
+  assert.deepEqual(parseHorario(['2M12', '4T34']), { dias: 'Seg manhã · Qua tarde', diaSemana: 'Seg' }, 'cada dia com o seu turno');
+  assert.equal(parseHorario(['2M1234', '2T12']).dias, 'Seg manhã · Seg tarde', 'sem "Seg e Seg"');
+  assert.equal(parseHorario(['24M12', '2M34']).dias, 'Seg e Qua manhã', 'dia repetido no mesmo turno aparece uma vez');
+});
+
+test('nomes: preposições em minúsculas, inclusive com acento', () => {
+  assert.equal(titulo('INTRODUÇÃO À PROGRAMAÇÃO'), 'Introdução à Programação');
+  assert.equal(titulo('PRÁTICAS ÀS SEXTAS E SÁBADOS'), 'Práticas às Sextas e Sábados');
 });
 
 test('notas por semestre', () => {
   const h = parseNotas(notas);
   assert.equal(h.length, 2);
   assert.equal(h[0].semestre, '2026.2');
+  assert.equal(h[1].semestre, '2026.1');
   assert.equal(h[0].disciplinas[0].u1, '9,1');
   assert.equal(h[0].disciplinas[0].resultado, '');
   assert.equal(h[1].disciplinas[0].situacao, 'APROVADO');
+});
+
+test('notas: outro semestre escrito na página (ex.: entrada) não desloca os rótulos', () => {
+  const h = parseNotas(`<body>Entrada: 2025.1 ${notas.slice('<body>'.length)}`);
+  assert.deepEqual(h.map((p) => p.semestre), ['2026.2', '2026.1']);
+  const comLegenda = parseNotas('<body>2024.1 2024.2<table class="tabelaRelatorio"><caption>2026.2</caption><tr><td>A</td></tr></table></body>');
+  assert.equal(comLegenda[0].semestre, '2026.2', 'a legenda da própria tabela tem prioridade');
+});
+
+test('portal: turmas com o mesmo nome ou nome longo ganham ids únicos que a API aceita', () => {
+  const html = `<body><table>
+  <tr><td class="descricao"><a>REDES</a></td><td>Sala 1</td><td>3N12</td></tr>
+  <tr><td class="descricao"><a>SEM HORÁRIO</a></td><td>EAD</td><td>-</td></tr>
+  <tr><td class="descricao"><a>REDES</a></td><td>Sala 2</td><td>5N12</td></tr>
+  <tr><td class="descricao"><a>${'A'.repeat(90)}</a></td><td>Sala 3</td><td>2N12</td></tr></table></body>`;
+  const ids = parsePortal(html).turmas.map((t) => t.id);
+  assert.deepEqual(ids.slice(0, 2), ['redes', 'redes-t2']);
+  assert.ok(ids.every((id) => /^[a-z0-9-]{1,80}$/.test(id)), ids.join(' '));
+  assert.deepEqual(turmasDoPortal(cheerio.load(html)).map((t) => t.id), ids, 'abrir a turma usa os mesmos ids');
 });
 
 test('portal: aluno, turmas, avisos, atividades e notas coladas', () => {
@@ -107,6 +136,48 @@ test('tópicos de aula e novidades da turma', () => {
   assert.equal(t[2].itens.length, 0);
   const n = parseNovidades(html);
   assert.deepEqual(n.map((x) => x.data), ['28/10', '14/10', '05/08']);
+});
+
+test('tópicos: o texto que o professor escreveu vem junto, com as quebras de linha, sem links nem rodapé', () => {
+  // texto do portal real ("17 - Avaliação 03"); estrutura das tags em dois formatos possíveis
+  const comDivs = `<body><div id="menu"><a><div class="itemMenu">Frequência</div></a></div>
+  <div id="conteudo">
+   <div class="topico"><div class="titulo">16 - Revisão (26/11/2026 - 26/11/2026)</div>
+     <div class="conteudo"><p>Exercícios de revisão.</p><a href="#">Lista_revisao.pdf</a></div></div>
+   <div class="topico"><div class="titulo">17 - Avaliação 03 (03/12/2026 - 03/12/2026)</div>
+     <div class="conteudo"><p><b>Avaliação teórica e sem consulta.</b></p><h4>Conteúdo</h4><p>- Todo o conteúdo visto até agora.</p></div></div>
+  </div><div id="rodape">SIGAA | 3.5.12 Copyright</div></body>`;
+  const t = parseConteudoTurma(comDivs);
+  assert.deepEqual(t.map((x) => x.titulo), ['Revisão', 'Avaliação 03'], 'numeração "17 - " sai do título');
+  assert.equal(t[0].descricao, 'Exercícios de revisão.');
+  assert.deepEqual(t[0].itens.map((i) => i.titulo), ['Lista_revisao.pdf']);
+  assert.equal(t[1].descricao, 'Avaliação teórica e sem consulta.\nConteúdo\n- Todo o conteúdo visto até agora.');
+
+  const comTabela = `<body><table id="conteudo"><tr><td><h3>17 - Avaliação 03 (03/12/2026 - 03/12/2026)</h3>
+   Avaliação teórica e sem consulta.<br><br>Conteúdo<br>- Todo o conteúdo visto até agora.</td></tr></table>Rodapé</body>`;
+  assert.equal(parseConteudoTurma(comTabela)[0].descricao, 'Avaliação teórica e sem consulta.\nConteúdo\n- Todo o conteúdo visto até agora.');
+
+  const semTexto = parseConteudoTurma('<body><div><h3>1. Intro (05/08/2026 - 05/08/2026)</h3><a href="#">Aula1.pdf</a></div></body>');
+  assert.equal(semTexto[0].descricao, undefined, 'tópico só com material não ganha descrição vazia');
+  const longo = parseConteudoTurma(`<body><div><h3>1. Intro (05/08/2026 - 05/08/2026)</h3><p>${'x'.repeat(5000)}</p></div></body>`);
+  assert.ok(longo[0].descricao!.length <= 2000, 'texto enorme é cortado');
+});
+
+test('tópicos com a estrutura real (div.topico-aula): tarefa com prazo e aula cancelada com uma data só', () => {
+  const tarefa = `jsfcljs(document.getElementById('formAva'),{'formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa':'formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa','id':'36286093'},'');`;
+  const html = `<body><div id="conteudo">
+  <div class="topico-aula"><div class="titulo">Apresentação do Trabalho Final (01/12/2026 - 01/12/2026) <small><i></i></small></div>
+   <div class="conteudotopico"><p><span>Apresentação do Trabalho Final e encerramento da disciplina.</span></p>
+    <div class="item"><img src="/sigaa/img/porta_arquivos/icones/tarefa.png">&nbsp;<a id="formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa" href="#" onclick="${tarefa}"> Envio do trabalho Final</a>
+     <div class="descricao-item"><span>Inicia em 30/11/2026 &agrave;s 0h 0 e finaliza em 30/11/2026 &agrave;s 23h 59</span></div></div></div></div>
+  <div class="topico-aula"><div class="titulo"><span style="color:red">N&atilde;o Haver&aacute; Aula</span><span style="color:red"> (15/12/2026) </span></div>
+   <div class="conteudotopico"><p>Data prevista para aplica&ccedil;&atilde;o do exame final, portanto n&atilde;o haver&aacute; aula.</p></div></div>
+  </div></body>`;
+  const t = parseConteudoTurma(html);
+  assert.deepEqual(t.map((x) => [x.titulo, x.inicio, x.fim]), [['Apresentação do Trabalho Final', '01/12', '01/12'], ['Não Haverá Aula', '15/12', '15/12']]);
+  assert.equal(t[0].descricao, 'Apresentação do Trabalho Final e encerramento da disciplina.', 'o prazo da tarefa não entra no texto do tópico');
+  assert.deepEqual(t[0].itens, [{ titulo: 'Envio do trabalho Final', tipo: 'tarefa', descricao: '30/11/2026 às 00:00 até 30/11/2026 às 23:59' }], 'tarefa não vira arquivo para baixar');
+  assert.equal(t[1].descricao, 'Data prevista para aplicação do exame final, portanto não haverá aula.');
 });
 
 test('id do arquivo vem do link jsfcljs da lista de materiais (HTML real)', () => {
