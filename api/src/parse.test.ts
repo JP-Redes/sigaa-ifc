@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo } from './parse.js';
+import * as cheerio from 'cheerio';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo, titulo, turmasDoPortal } from './parse.js';
 
 // Turmas e avisos seguem o HTML real do portal (trecho verificado); as atividades seguem o HTML real (#avaliacao-portal).
 const portal = `<body>Semestre atual: 2026.2
@@ -40,15 +41,43 @@ const notas = `<body>2026.2<table class="tabelaRelatorio">
 test('horário SIGAA', () => {
   assert.deepEqual(parseHorario(['3N1234', '7N12']), { dias: 'Ter e Sáb noite', diaSemana: 'Ter' });
   assert.equal(parseHorario(['4N1234']).dias, 'Qua noite');
+  assert.deepEqual(parseHorario(['2M12', '4T34']), { dias: 'Seg manhã · Qua tarde', diaSemana: 'Seg' }, 'cada dia com o seu turno');
+  assert.equal(parseHorario(['2M1234', '2T12']).dias, 'Seg manhã · Seg tarde', 'sem "Seg e Seg"');
+  assert.equal(parseHorario(['24M12', '2M34']).dias, 'Seg e Qua manhã', 'dia repetido no mesmo turno aparece uma vez');
+});
+
+test('nomes: preposições em minúsculas, inclusive com acento', () => {
+  assert.equal(titulo('INTRODUÇÃO À PROGRAMAÇÃO'), 'Introdução à Programação');
+  assert.equal(titulo('PRÁTICAS ÀS SEXTAS E SÁBADOS'), 'Práticas às Sextas e Sábados');
 });
 
 test('notas por semestre', () => {
   const h = parseNotas(notas);
   assert.equal(h.length, 2);
   assert.equal(h[0].semestre, '2026.2');
+  assert.equal(h[1].semestre, '2026.1');
   assert.equal(h[0].disciplinas[0].u1, '9,1');
   assert.equal(h[0].disciplinas[0].resultado, '');
   assert.equal(h[1].disciplinas[0].situacao, 'APROVADO');
+});
+
+test('notas: outro semestre escrito na página (ex.: entrada) não desloca os rótulos', () => {
+  const h = parseNotas(`<body>Entrada: 2025.1 ${notas.slice('<body>'.length)}`);
+  assert.deepEqual(h.map((p) => p.semestre), ['2026.2', '2026.1']);
+  const comLegenda = parseNotas('<body>2024.1 2024.2<table class="tabelaRelatorio"><caption>2026.2</caption><tr><td>A</td></tr></table></body>');
+  assert.equal(comLegenda[0].semestre, '2026.2', 'a legenda da própria tabela tem prioridade');
+});
+
+test('portal: turmas com o mesmo nome ou nome longo ganham ids únicos que a API aceita', () => {
+  const html = `<body><table>
+  <tr><td class="descricao"><a>REDES</a></td><td>Sala 1</td><td>3N12</td></tr>
+  <tr><td class="descricao"><a>SEM HORÁRIO</a></td><td>EAD</td><td>-</td></tr>
+  <tr><td class="descricao"><a>REDES</a></td><td>Sala 2</td><td>5N12</td></tr>
+  <tr><td class="descricao"><a>${'A'.repeat(90)}</a></td><td>Sala 3</td><td>2N12</td></tr></table></body>`;
+  const ids = parsePortal(html).turmas.map((t) => t.id);
+  assert.deepEqual(ids.slice(0, 2), ['redes', 'redes-t2']);
+  assert.ok(ids.every((id) => /^[a-z0-9-]{1,80}$/.test(id)), ids.join(' '));
+  assert.deepEqual(turmasDoPortal(cheerio.load(html)).map((t) => t.id), ids, 'abrir a turma usa os mesmos ids');
 });
 
 test('portal: aluno, turmas, avisos, atividades e notas coladas', () => {

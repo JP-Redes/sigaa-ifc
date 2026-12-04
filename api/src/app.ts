@@ -46,11 +46,19 @@ export async function criarApp() {
   const sessoes = new Sessoes<Sessao>({
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
   });
-  // Sem limite por IP (no Wi-Fi do campus a turma inteira sai pelo mesmo IP público). A proteção contra
-  // adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min, venha de onde vier.
+  // A proteção contra adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min, venha de onde vier.
+  // Por IP só contam as senhas erradas, com folga para o Wi-Fi do campus (a turma inteira sai pelo mesmo IP):
+  // 50 erros em 15 min só acontecem quando alguém testa senhas em muitos usuários, e aí o SIGAA poderia bloquear este servidor.
   const falhasUsuario = new Tentativas(5, 15 * MIN);
+  const falhasIp = new Tentativas(50, 15 * MIN);
   let loginsAtivos = 0;
   let downloadsAtivos = 0;
+  /** Vaga de download (3 no servidor todo): só ocupa enquanto baixa, nunca enquanto espera a fila da sessão. */
+  const comVagaDeDownload = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (downloadsAtivos >= 3) throw new ErroHttp('Servidor ocupado. Tente novamente.', 503);
+    downloadsAtivos++;
+    try { return await fn(); } finally { downloadsAtivos--; }
+  };
 
   // Só confia no cabeçalho X-Forwarded-For vindo do nginx (rede Docker privada), nunca de qualquer cliente.
   const trust = (process.env.TRUST_PROXY ?? '127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16').split(',').map((x) => x.trim()).filter(Boolean);
@@ -116,7 +124,8 @@ export async function criarApp() {
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
 
     const chaveU = `u:${hmac(cred.usuario.toLowerCase())}`;
-    const espera = falhasUsuario.restante(chaveU);
+    const chaveIp = `ip:${hmac(req.ip)}`;
+    const espera = Math.max(falhasUsuario.restante(chaveU), falhasIp.restante(chaveIp));
     if (espera > 0) {
       reply.header('retry-after', String(Math.ceil(espera / 1000)));
       return reply.code(429).send({ erro: 'Muitas tentativas. Tente novamente em alguns minutos.' });
@@ -128,7 +137,7 @@ export async function criarApp() {
     try {
       await client.login(cred.usuario, cred.senha); // a senha não é guardada em lugar nenhum
     } catch (e) {
-      if (e instanceof SigaaError && e.status === 401) falhasUsuario.falha(chaveU);
+      if (e instanceof SigaaError && e.status === 401) { falhasUsuario.falha(chaveU); falhasIp.falha(chaveIp); }
       throw e;
     } finally { loginsAtivos--; }
     falhasUsuario.zerar(chaveU);
@@ -172,6 +181,10 @@ export async function criarApp() {
   }
 
   type RefTurma = { turma: Turma; abrir: () => Promise<string> };
+  /** Turma do semestre atual: abre pelo portal (sempre do zero, o SIGAA guarda a "turma aberta"). */
+  const refAtual = (s: Sessao, turma: Turma): RefTurma => ({
+    turma, abrir: async () => s.client.abrirTurma(await s.client.portalDiscente(), turma.id),
+  });
   /**
    * Acha uma turma do próprio aluno pelo id (do semestre atual ou de um anterior) e devolve como abri-la no SIGAA.
    * Turma de outro aluno ou id inventado: undefined. A turma é sempre reaberta do zero (o SIGAA guarda a "turma aberta").
@@ -179,7 +192,7 @@ export async function criarApp() {
   async function acharTurma(s: Sessao, id: string): Promise<RefTurma | undefined> {
     const d = await base(s);
     const atual = d.turmas.find((t) => t.id === id);
-    if (atual) return { turma: atual, abrir: async () => s.client.abrirTurma(await s.client.portalDiscente(), atual.nome) };
+    if (atual) return refAtual(s, atual);
     const antiga = (await listarTurmas(s)).find((x) => x.turma.id === id && x.semestre !== d.aluno.semestre);
     if (!antiga) return undefined;
     return {
@@ -290,7 +303,7 @@ export async function criarApp() {
     if (!forcar(req.query) && s.det && Date.now() - s.det.at < CACHE_DET) return s.det.dados;
     s.emVoo.det ??= serial(s, async () => {
       const turmas = (await base(s)).turmas;
-      return detalhesDe(s, turmas.map((t) => ({ turma: t, abrir: async () => s.client.abrirTurma(await s.client.portalDiscente(), t.nome) })));
+      return detalhesDe(s, turmas.map((t) => refAtual(s, t)));
     }).then((d) => { s.det = { dados: d, at: Date.now() }; return d; }).finally(() => { s.emVoo.det = undefined; });
     return s.emVoo.det;
   });
@@ -303,9 +316,16 @@ export async function criarApp() {
     return serial(s, async () => agruparSemestres(await base(s), await listarTurmas(s)));
   });
 
-  const SECOES: Record<SecaoTurma, string> = {
-    participantes: 'Participantes', plano: 'Plano de Ensino', avaliacoes: 'Avaliações', noticias: 'Notícias', tarefas: 'Tarefas', programa: 'Visualizar Programa',
+  /** Cada seção: o item do menu da turma virtual e o parser da página que ele abre. */
+  const SECOES: { [K in SecaoTurma]: { rotulo: string; ler: (html: string) => NonNullable<TurmaExtras[K]> } } = {
+    participantes: { rotulo: 'Participantes', ler: parseParticipantes },
+    plano: { rotulo: 'Plano de Ensino', ler: parsePlanoEnsino },
+    avaliacoes: { rotulo: 'Avaliações', ler: parseDatasAvaliacoes },
+    noticias: { rotulo: 'Notícias', ler: parseNoticias },
+    tarefas: { rotulo: 'Tarefas', ler: parseTarefasTurma },
+    programa: { rotulo: 'Visualizar Programa', ler: parsePrograma },
   };
+  const lerSecao = <K extends SecaoTurma>(destino: TurmaExtras, k: K, html: string) => { destino[k] = SECOES[k].ler(html); };
 
   /**
    * Conteúdo de uma turma que o app só precisa quando o aluno abre a tela: participantes (com fotos),
@@ -318,7 +338,8 @@ export async function criarApp() {
     const id = req.query.id ?? '';
     if (typeof id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(id)) throw new ErroHttp('Turma inválida', 400);
     const pedidas = [...new Set(String(req.query.secoes ?? 'participantes,plano').split(',').map((x) => x.trim()).filter(Boolean))];
-    if (!pedidas.length || pedidas.length > 6 || !pedidas.every((x): x is SecaoTurma => x in SECOES)) throw new ErroHttp('Seções inválidas', 400);
+    // Object.hasOwn: "constructor" e "toString" estão em qualquer objeto e não podem passar como seção
+    if (!pedidas.length || pedidas.length > 6 || !pedidas.every((x): x is SecaoTurma => Object.hasOwn(SECOES, x))) throw new ErroHttp('Seções inválidas', 400);
     const secoes = pedidas as SecaoTurma[];
 
     // Cache primeiro, fora da fila: o que já foi buscado responde na hora, mesmo com o /detalhes rodando.
@@ -340,17 +361,12 @@ export async function criarApp() {
       let ava = await ref.abrir();
       for (const k of faltam) {
         let html: string;
-        try { html = await s.client.menuTurma(ava, SECOES[k]); } catch {
+        try { html = await s.client.menuTurma(ava, SECOES[k].rotulo); } catch {
           // o SIGAA às vezes perde a "turma aberta": reabre uma vez e tenta de novo
           ava = await ref.abrir();
-          html = await s.client.menuTurma(ava, SECOES[k]);
+          html = await s.client.menuTurma(ava, SECOES[k].rotulo);
         }
-        if (k === 'participantes') novo.participantes = parseParticipantes(html);
-        else if (k === 'plano') novo.plano = parsePlanoEnsino(html);
-        else if (k === 'avaliacoes') novo.avaliacoes = parseDatasAvaliacoes(html);
-        else if (k === 'noticias') novo.noticias = parseNoticias(html);
-        else if (k === 'programa') novo.programa = parsePrograma(html);
-        else novo.tarefas = parseTarefasTurma(html);
+        lerSecao(novo, k, html);
       }
       guardarExtras(s, id, novo);
       return pick(novo, secoes);
@@ -410,30 +426,26 @@ export async function criarApp() {
     limite(s, 'doc', 6, MIN);
     const tipo = req.query.tipo ?? '';
     if (tipo !== 'comprovante' && !Object.hasOwn(DOCS_PDF, tipo)) throw new ErroHttp('Documento inválido', 400);
-    if (downloadsAtivos >= 3) throw new ErroHttp('Servidor ocupado. Tente novamente.', 503);
-    downloadsAtivos++;
-    try {
-      const r = await serial(s, async (): Promise<{ html: string } | { pdf: Buffer; nome: string }> => {
-        const portal = await s.client.portalDiscente();
-        if (tipo === 'comprovante') {
-          const res = await s.client.acaoMenu(portal, 'matriculaGraduacao.verComprovanteSolicitacoes');
-          const html = decodificar(await lerLimitado(res, MAX_DOC));
-          if (!/Comprovante de Solicita/i.test(html)) throw new ErroHttp(mensagemErro(html) ?? 'Comprovante indisponível no SIGAA', 404);
-          return { html: sanitizarRelatorio(html) };
-        }
-        const doc = DOCS_PDF[tipo];
-        const res = await s.client.acaoMenu(portal, doc.bean);
-        const corpo = await lerLimitado(res, MAX_DOC);
-        if (!/application\/pdf/i.test(res.headers.get('content-type') ?? '') || corpo.subarray(0, 5).toString('latin1') !== '%PDF-') {
-          throw new ErroHttp(mensagemErro(corpo.toString('latin1')) ?? 'Documento indisponível no SIGAA', 403);
-        }
-        return { pdf: corpo, nome: doc.nome };
-      });
-      if ('html' in r) return r;
-      reply.header('content-type', 'application/pdf');
-      reply.header('content-disposition', `attachment; filename="${r.nome}"`);
-      return reply.send(r.pdf);
-    } finally { downloadsAtivos--; }
+    const r = await serial(s, () => comVagaDeDownload(async (): Promise<{ html: string } | { pdf: Buffer; nome: string }> => {
+      const portal = await s.client.portalDiscente();
+      if (tipo === 'comprovante') {
+        const res = await s.client.acaoMenu(portal, 'matriculaGraduacao.verComprovanteSolicitacoes');
+        const html = decodificar(await lerLimitado(res, MAX_DOC));
+        if (!/Comprovante de Solicita/i.test(html)) throw new ErroHttp(mensagemErro(html) ?? 'Comprovante indisponível no SIGAA', 404);
+        return { html: sanitizarRelatorio(html) };
+      }
+      const doc = DOCS_PDF[tipo];
+      const res = await s.client.acaoMenu(portal, doc.bean);
+      const corpo = await lerLimitado(res, MAX_DOC);
+      if (!/application\/pdf/i.test(res.headers.get('content-type') ?? '') || corpo.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        throw new ErroHttp(mensagemErro(corpo.toString('latin1')) ?? 'Documento indisponível no SIGAA', 403);
+      }
+      return { pdf: corpo, nome: doc.nome };
+    }));
+    if ('html' in r) return r;
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', `attachment; filename="${r.nome}"`);
+    return reply.send(r.pdf);
   });
 
   // Baixa um material da turma com a sessão do usuário e repassa ao app (o SIGAA exige o login).
@@ -442,24 +454,22 @@ export async function criarApp() {
     limite(s, 'arq', 20, MIN);
     const id = req.query.id ?? '';
     if (typeof id !== 'string' || !/^[A-Za-z0-9]{8,64}$/.test(id)) throw new ErroHttp('Arquivo inválido', 400);
-    if (downloadsAtivos >= 3) throw new ErroHttp('Servidor ocupado. Tente novamente.', 503);
-    downloadsAtivos++;
-    try {
-      const r = await serial(s, async () => {
-        const turmaId = req.query.turma;
-        const ref = typeof turmaId === 'string' && /^[a-z0-9-]{1,80}$/.test(turmaId) ? await acharTurma(s, turmaId) : undefined;
-        if (!ref) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno (de qualquer semestre)
+    const r = await serial(s, async () => {
+      const turmaId = req.query.turma;
+      const ref = typeof turmaId === 'string' && /^[a-z0-9-]{1,80}$/.test(turmaId) ? await acharTurma(s, turmaId) : undefined;
+      if (!ref) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno (de qualquer semestre)
+      return comVagaDeDownload(async () => {
         const ava = await ref.abrir();
         const res = await s.client.baixarArquivo(ava, id);
         const tipo = res.headers.get('content-type') ?? 'application/octet-stream';
         if (/text\/html|xhtml/i.test(tipo)) { await res.body?.cancel().catch(() => {}); throw new ErroHttp('Arquivo indisponível no SIGAA', 404); }
         return { tipo, disp: res.headers.get('content-disposition'), corpo: await lerLimitado(res, MAX_ARQUIVO) };
       });
-      reply.header('content-type', r.tipo);
-      // sempre como anexo: nunca é renderizado como página
-      reply.header('content-disposition', r.disp ? r.disp.replace(/^\s*inline/i, 'attachment') : 'attachment');
-      return reply.send(r.corpo);
-    } finally { downloadsAtivos--; }
+    });
+    reply.header('content-type', r.tipo);
+    // sempre como anexo: nunca é renderizado como página
+    reply.header('content-disposition', r.disp ? r.disp.replace(/^\s*inline/i, 'attachment') : 'attachment');
+    return reply.send(r.corpo);
   });
 
   app.post('/logout', async (req) => {

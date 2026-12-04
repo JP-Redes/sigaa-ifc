@@ -1,6 +1,6 @@
 // Cliente do SIGAA: login com cookies e leitura do portal do discente.
 import * as cheerio from 'cheerio';
-import { titulo } from './parse.js';
+import { turmasDoPortal } from './parse.js';
 import { BASE, decodificar, limpa } from './util.js';
 const UA = 'Mozilla/5.0 (compatible; sigaa-ifc-app/0.1)';
 
@@ -126,12 +126,14 @@ export class SigaaClient {
     return this.req(alvo.toString(), { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   }
 
-  /** Abre a turma virtual a partir do portal (clicando no nome da turma). Devolve a página inicial da turma. */
-  async abrirTurma(portalHtml: string, nomeTurma: string): Promise<string> {
+  /**
+   * Abre a turma virtual a partir do portal (clicando no nome da turma). Devolve a página inicial da turma.
+   * Acha o link pelo mesmo id do parsePortal: duas turmas com o mesmo nome abrem cada uma a sua.
+   */
+  async abrirTurma(portalHtml: string, turmaId: string): Promise<string> {
     const $ = cheerio.load(portalHtml);
-    const link = $('td.descricao a').filter((_, a) => titulo(limpa($(a).text())) === nomeTurma).first();
-    const onclick = link.attr('onclick');
-    if (!onclick) throw new SigaaError(`Turma não encontrada no portal: ${nomeTurma}`);
+    const onclick = turmasDoPortal($).find((t) => t.id === turmaId)?.link.attr('onclick');
+    if (!onclick) throw new SigaaError(`Turma não encontrada no portal: ${turmaId}`);
     return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
   }
 
