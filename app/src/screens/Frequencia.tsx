@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { Card, Chip, Row, Title } from '../components/ui';
+import { BarraAnimada, cascata, Entrada, Toque } from '../components/anim';
 import { Dados, DetalheTurma } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
@@ -32,8 +33,10 @@ export default function Frequencia({ dados, detalhes, erro }: { dados: Dados; de
         </Card>
         <Text style={s.nota}>O limite vem da regra de 75% de presença sobre a carga horária (estimativa).</Text>
         <Text style={s.section}>Dias com falta</Text>
-        {(f?.dias ?? []).filter((x) => x.faltas > 0).map((x) => (
-          <Card key={x.data}><View style={s.dia}><Text style={s.diaData}>{x.data}</Text><Text style={s.diaFalta}>{x.faltas} falta(s)</Text></View></Card>
+        {(f?.dias ?? []).filter((x) => x.faltas > 0).map((x, i) => (
+          <Entrada key={x.data} atraso={cascata(i)}>
+            <Card><View style={s.dia}><Text style={s.diaData}>{x.data}</Text><Text style={s.diaFalta}>{x.faltas} falta(s)</Text></View></Card>
+          </Entrada>
         ))}
         {!(f?.dias ?? []).some((x) => x.faltas > 0) && <Card><Text style={s.meta}>Nenhuma falta registrada.</Text></Card>}
       </View>
@@ -43,19 +46,21 @@ export default function Frequencia({ dados, detalhes, erro }: { dados: Dados; de
   return (
     <View style={{ gap: 14 }}>
       <Title>Frequência</Title>
-      {dados.turmas.map((t) => {
+      {dados.turmas.map((t, i) => {
         const d = detalhes.find((x) => x.turmaId === t.id);
         const pct = num(d?.frequencia?.pctCH);
         const baixo = pct > 0 && pct < 75;
         return (
-          <Pressable key={t.id} onPress={() => setId(t.id)} accessibilityRole="button" style={s.card}>
-            <View style={s.top}>
-              <Text style={s.name}>{t.nome}</Text>
-              <Text style={[s.pct, baixo && { color: colors.dangerInk }]}>{d?.frequencia ? `${d.frequencia.pctCH}%` : '—'}</Text>
-            </View>
-            <View style={s.track}><View style={[s.fill, { width: `${Math.min(100, pct)}%`, backgroundColor: baixo ? colors.dangerInk : colors.accent }]} /><View style={s.marca} /></View>
-            <Text style={s.meta}>{totalFaltas(d)} falta(s){limiteFaltas(d) ? ` · limite ${limiteFaltas(d)}` : ''}</Text>
-          </Pressable>
+          <Entrada key={t.id} atraso={cascata(i)}>
+            <Toque onPress={() => setId(t.id)} accessibilityRole="button" style={s.card}>
+              <View style={s.top}>
+                <Text style={s.name}>{t.nome}</Text>
+                <Text style={[s.pct, baixo && { color: colors.dangerInk }]}>{d?.frequencia ? `${d.frequencia.pctCH}%` : '—'}</Text>
+              </View>
+              <View style={s.track}><BarraAnimada pct={pct} cor={baixo ? colors.dangerInk : colors.accent} style={s.fill} /><View style={s.marca} /></View>
+              <Text style={s.meta}>{totalFaltas(d)} falta(s){limiteFaltas(d) ? ` · limite ${limiteFaltas(d)}` : ''}</Text>
+            </Toque>
+          </Entrada>
         );
       })}
     </View>

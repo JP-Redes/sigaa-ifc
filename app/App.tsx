@@ -1,5 +1,5 @@
 import { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Appearance, BackHandler, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Appearance, BackHandler, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +20,7 @@ import Perfil from './src/screens/Perfil';
 import Agenda from './src/screens/Agenda';
 import { Chip } from './src/components/ui';
 import { SeletorSemestre } from './src/components/SeletorSemestre';
+import { Entrada, Toque, useEscalaAtiva } from './src/components/anim';
 
 type Aba = 'home' | 'turmas' | 'agenda' | 'notas' | 'frequencia' | 'tarefas' | 'perfil';
 const ABAS: { id: Aba; label: string; Icon: typeof IconHome }[] = [
@@ -167,10 +168,14 @@ function Shell() {
       <ScrollView ref={rolagem} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} colors={[colors.accent]} tintColor={colors.accent} progressBackgroundColor={colors.card} />}>
         {aviso && (
-          <Pressable onPress={() => setAviso(null)} accessibilityRole="button" accessibilityLabel={`${aviso}. Toque para fechar`} style={s.aviso}>
-            <Text style={s.avisoText}>Não deu para atualizar agora: {aviso}</Text>
-          </Pressable>
+          <Entrada>
+            <Pressable onPress={() => setAviso(null)} accessibilityRole="button" accessibilityLabel={`${aviso}. Toque para fechar`} style={s.aviso}>
+              <Text style={s.avisoText}>Não deu para atualizar agora: {aviso}</Text>
+            </Pressable>
+          </Entrada>
         )}
+        {/* a key muda a cada troca de tela: a tela nova entra com animação */}
+        <Entrada key={`${aba}|${turmaId ?? ''}|${semestre ?? ''}`} deslocamento={16}>
         {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
         {aba === 'turmas' && (turmaId
           ? <DetalheTurma turmas={turmasSem} tarefas={semestre ? [] : dados.tarefas} id={turmaId} detalhes={detalhesSem}
@@ -182,22 +187,30 @@ function Shell() {
         {aba === 'frequencia' && <Frequencia dados={dados} detalhes={detalhes} erro={erroDet} />}
         {aba === 'tarefas' && <><Chip label="← Início" onPress={() => ir('home')} /><View style={{ height: 12 }} /><Tarefas dados={dados} /></>}
         {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} />}
+        </Entrada>
       </ScrollView>
       <SeletorSemestre visivel={seletor} semestres={semestres} selecionado={semMostrado} carregando={carregandoSem} erro={erroSem}
         onEscolher={escolherSemestre} onFechar={() => setSeletor(false)} onTentar={buscarSemestres} />
       <View style={[s.tabs, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        {ABAS.map(({ id, label, Icon }) => {
-          const ativa = aba === id || (id === 'home' && aba === 'tarefas');
-          const cor = ativa ? colors.accent : colors.muted;
-          return (
-            <Pressable key={id} onPress={() => ir(id)} accessibilityRole="button" accessibilityLabel={label} style={s.tab}>
-              <Icon color={cor} />
-              <Text style={[s.tabLabel, { color: cor }]}>{label}</Text>
-            </Pressable>
-          );
-        })}
+        {ABAS.map(({ id, label, Icon }) => (
+          <Aba key={id} label={label} Icon={Icon} ativa={aba === id || (id === 'home' && aba === 'tarefas')} onPress={() => ir(id)} />
+        ))}
       </View>
     </View>
+  );
+}
+
+/** Item da barra de abas: o ícone da aba ativa cresce com uma mola e ganha uma pílula de fundo. */
+function Aba({ label, Icon, ativa, onPress }: { label: string; Icon: typeof IconHome; ativa: boolean; onPress: () => void }) {
+  const escala = useEscalaAtiva(ativa);
+  const cor = ativa ? colors.accent : colors.muted;
+  return (
+    <Toque onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: ativa }} accessibilityLabel={label} style={s.tab} escala={0.92}>
+      <Animated.View style={[s.tabIcone, ativa && s.tabIconeAtivo, { transform: [{ scale: escala }] }]}>
+        <Icon color={cor} />
+      </Animated.View>
+      <Text style={[s.tabLabel, { color: cor }]}>{label}</Text>
+    </Toque>
   );
 }
 
@@ -237,4 +250,6 @@ const s = themed(() => ({
   tabs: { flexDirection: 'row', backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8, paddingHorizontal: 8 },
   tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { fontFamily: fonts.semi, fontSize: 11 },
+  tabIcone: { paddingHorizontal: 14, paddingVertical: 3, borderRadius: 999 },
+  tabIconeAtivo: { backgroundColor: colors.chip },
 }));

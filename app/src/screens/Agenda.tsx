@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { Card, Chip, Title } from '../components/ui';
+import { cascata, Entrada, Toque } from '../components/anim';
 import { carregarAgenda, salvarAgenda } from '../data/agenda';
 import {
   DIAS_SEMANA, Marcacao, MAX_MARCACOES, TIPOS, TipoMarcacao, deIso, dm, inicioSemana, iso, normalizarHora, novoId, ordenar,
@@ -67,11 +68,11 @@ export default function Agenda({ dados }: { dados: Dados }) {
         {dias.map((d) => {
           const sel = iso(d) === dia;
           return (
-            <Pressable key={iso(d)} onPress={() => setDia(iso(d))} accessibilityRole="button" accessibilityLabel={`${DIAS_SEMANA[d.getDay()]} ${dm(d)}`} style={[s.dia, sel && s.diaSel]}>
+            <Toque key={iso(d)} onPress={() => setDia(iso(d))} accessibilityRole="button" accessibilityLabel={`${DIAS_SEMANA[d.getDay()]} ${dm(d)}`} style={[s.dia, sel && s.diaSel]} escala={0.92}>
               <Text style={[s.diaSem, sel && s.diaSelT]}>{DIAS_SEMANA[d.getDay()]}</Text>
               <Text style={[s.diaNum, sel && s.diaSelT]}>{d.getDate()}</Text>
               <View style={[s.ponto, { opacity: temAlgo(d) ? 1 : 0 }, sel && { backgroundColor: '#fff' }]} />
-            </Pressable>
+            </Toque>
           );
         })}
       </View>
@@ -94,8 +95,9 @@ export default function Agenda({ dados }: { dados: Dados }) {
           <Text style={s.meta}>{t.turma} · {t.prazo}</Text>
         </Card>
       ))}
-      {doDia.map((m) => (
-        <Card key={m.id} style={m.feito ? { opacity: 0.55 } : undefined}>
+      {doDia.map((m, i) => (
+        <Entrada key={m.id} atraso={cascata(i)}>
+        <Card style={m.feito ? { opacity: 0.55 } : undefined}>
           <View style={s.linha}>
             <Pressable onPress={() => alternar(m.id)} accessibilityRole="checkbox" accessibilityState={{ checked: m.feito }} accessibilityLabel={`${m.titulo}, ${m.feito ? 'feito' : 'pendente'}`} style={[s.caixa, m.feito && s.caixaOn]}>
               {m.feito && <Text style={s.check}>✓</Text>}
@@ -108,6 +110,7 @@ export default function Agenda({ dados }: { dados: Dados }) {
             <Pressable onPress={() => apagar(m)} accessibilityRole="button" accessibilityLabel={`Apagar ${m.titulo}`} style={s.lixo}><Text style={s.lixoT}>Apagar</Text></Pressable>
           </View>
         </Card>
+        </Entrada>
       ))}
       {pronto && !aulas.length && !prazos.length && !doDia.length && <Card><Text style={s.meta}>Nada marcado para este dia.</Text></Card>}
 
