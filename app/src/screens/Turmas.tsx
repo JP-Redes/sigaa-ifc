@@ -99,6 +99,7 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
         <Card key={i}>
           <Text style={s.meta}>{tp.inicio === tp.fim ? tp.inicio : `${tp.inicio} – ${tp.fim}`}</Text>
           <Text style={s.name}>{tp.titulo}</Text>
+          {!!tp.descricao && <Text style={s.desc} selectable>{tp.descricao}</Text>}
           {tp.itens.map((it, j) => (
             <View key={j} style={s.item2}>
               <Text style={s.tag}>{it.tipo === 'arquivo' ? 'ARQUIVO' : it.tipo === 'video' ? 'VÍDEO' : it.tipo === 'link' ? 'LINK' : 'ITEM'}</Text>
@@ -145,6 +146,7 @@ const s = themed(() => ({
   prof: { fontFamily: fonts.semi, fontSize: 14, color: '#fff', opacity: 0.92 },
   sec: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink, marginTop: 4 },
   nov: { fontFamily: fonts.body, fontSize: 14, color: colors.ink },
+  desc: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink, marginTop: 2 },
   item2: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, flexWrap: 'wrap' },
   acoes: { flexDirection: 'row', gap: 8 },
   btn: { minHeight: 40, minWidth: 64, paddingHorizontal: 12, borderRadius: 20, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' },

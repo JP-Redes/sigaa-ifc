@@ -138,6 +138,31 @@ test('tópicos de aula e novidades da turma', () => {
   assert.deepEqual(n.map((x) => x.data), ['28/10', '14/10', '05/08']);
 });
 
+test('tópicos: o texto que o professor escreveu vem junto, com as quebras de linha, sem links nem rodapé', () => {
+  // texto do portal real ("17 - Avaliação 03"); estrutura das tags em dois formatos possíveis
+  const comDivs = `<body><div id="menu"><a><div class="itemMenu">Frequência</div></a></div>
+  <div id="conteudo">
+   <div class="topico"><div class="titulo">16 - Revisão (26/11/2026 - 26/11/2026)</div>
+     <div class="conteudo"><p>Exercícios de revisão.</p><a href="#">Lista_revisao.pdf</a></div></div>
+   <div class="topico"><div class="titulo">17 - Avaliação 03 (03/12/2026 - 03/12/2026)</div>
+     <div class="conteudo"><p><b>Avaliação teórica e sem consulta.</b></p><h4>Conteúdo</h4><p>- Todo o conteúdo visto até agora.</p></div></div>
+  </div><div id="rodape">SIGAA | 3.5.12 Copyright</div></body>`;
+  const t = parseConteudoTurma(comDivs);
+  assert.deepEqual(t.map((x) => x.titulo), ['Revisão', 'Avaliação 03'], 'numeração "17 - " sai do título');
+  assert.equal(t[0].descricao, 'Exercícios de revisão.');
+  assert.deepEqual(t[0].itens.map((i) => i.titulo), ['Lista_revisao.pdf']);
+  assert.equal(t[1].descricao, 'Avaliação teórica e sem consulta.\nConteúdo\n- Todo o conteúdo visto até agora.');
+
+  const comTabela = `<body><table id="conteudo"><tr><td><h3>17 - Avaliação 03 (03/12/2026 - 03/12/2026)</h3>
+   Avaliação teórica e sem consulta.<br><br>Conteúdo<br>- Todo o conteúdo visto até agora.</td></tr></table>Rodapé</body>`;
+  assert.equal(parseConteudoTurma(comTabela)[0].descricao, 'Avaliação teórica e sem consulta.\nConteúdo\n- Todo o conteúdo visto até agora.');
+
+  const semTexto = parseConteudoTurma('<body><div><h3>1. Intro (05/08/2026 - 05/08/2026)</h3><a href="#">Aula1.pdf</a></div></body>');
+  assert.equal(semTexto[0].descricao, undefined, 'tópico só com material não ganha descrição vazia');
+  const longo = parseConteudoTurma(`<body><div><h3>1. Intro (05/08/2026 - 05/08/2026)</h3><p>${'x'.repeat(5000)}</p></div></body>`);
+  assert.ok(longo[0].descricao!.length <= 2000, 'texto enorme é cortado');
+});
+
 test('id do arquivo vem do link jsfcljs da lista de materiais (HTML real)', () => {
   const oc = "if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAva'),{'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386':'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386','id':'C237324C4A249C5B8CA1'},'_blank');}return false";
   assert.equal(idArquivo(oc), 'C237324C4A249C5B8CA1');

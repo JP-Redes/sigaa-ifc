@@ -282,7 +282,43 @@ export function parseAndamento(html: string): Andamento | null {
 
 const ehDoSigaa = (href: string) => { try { return new URL(href).host === HOST_SIGAA; } catch { return false; } };
 
-const CAB_TOPICO = /^(?:\d+\.\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
+// "5. HTTP (02/09/2026 - 02/09/2026)" e "17 - Avaliação 03 (03/12/2026 - 03/12/2026)": a numeração sai do título
+const CAB_TOPICO = /^(?:\d+\s*[.\-–]\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
+const MAX_DESCRICAO = 2000;
+const BLOCO = /^(p|div|br|li|ul|ol|tr|td|table|h[1-6]|blockquote|pre|hr|center)$/i;
+
+/** Junta espaços dentro das linhas, tira linhas vazias repetidas e limita o tamanho. */
+function textoComLinhas(bruto: string): string {
+  const t = bruto.split('\n').map((l) => l.replace(/[ \t ]+/g, ' ').trim()).join('\n').replace(/\n{2,}/g, '\n').trim();
+  return t.length > MAX_DESCRICAO ? `${t.slice(0, MAX_DESCRICAO - 1).trimEnd()}…` : t;
+}
+
+/**
+ * O que o professor escreveu em cada tópico: o texto que vem depois do cabeçalho e antes do próximo, em ordem de
+ * documento, sem os links (que já viram itens) nem o menu. As quebras de bloco (<p>, <br>, <li>…) viram linhas.
+ * Só olha dentro do menor elemento que contém todos os cabeçalhos, para não pegar o rodapé ou a barra lateral.
+ */
+function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: ReturnType<cheerio.CheerioAPI>[number][]): string[] {
+  const textos = cabs.map(() => '');
+  const indice = new Map(cabs.map((c, i) => [c, i]));
+  let raiz = cabs[0].parent ?? cabs[0];
+  while (raiz.parent && !cabs.every((c) => c === raiz || $.contains(raiz as never, c as never))) raiz = raiz.parent;
+  let atual = -1;
+  const visitar = (no: ReturnType<cheerio.CheerioAPI>[number]) => {
+    if (no.type === 'text') { if (atual >= 0) textos[atual] += $(no).text(); return; }
+    if (no.type !== 'tag') return; // comentários, scripts e estilos não entram
+    const k = indice.get(no);
+    if (k !== undefined) { atual = k; return; } // o cabeçalho em si não faz parte do texto
+    const nome = 'name' in no ? String(no.name) : '';
+    if (/^(a|script|style|noscript)$/i.test(nome) || $(no).is('.itemMenu, #menu, #menuLateral')) return;
+    const bloco = BLOCO.test(nome);
+    if (bloco && atual >= 0) textos[atual] += '\n';
+    for (const f of $(no).contents().toArray()) visitar(f);
+    if (bloco && atual >= 0) textos[atual] += '\n';
+  };
+  for (const f of $(raiz).contents().toArray()) visitar(f);
+  return textos.map(textoComLinhas);
+}
 
 /** `temArquivo`: o link traz o id de um material da turma (baixável mesmo sem extensão no título). */
 function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico['tipo'] {
@@ -294,9 +330,9 @@ function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico
 }
 
 /**
- * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)") e os
- * materiais postados dentro de cada um. Não depende de classes CSS: acha os cabeçalhos pelo texto e
- * agrupa os links que vêm depois de cada um, em ordem de documento.
+ * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)"), o texto que o professor
+ * escreveu em cada um e os materiais postados dentro dele. Não depende de classes CSS: acha os cabeçalhos pelo texto
+ * e agrupa o que vem depois de cada um, em ordem de documento.
  */
 export function parseConteudoTurma(html: string): Topico[] {
   const $ = cheerio.load(html);
@@ -308,6 +344,7 @@ export function parseConteudoTurma(html: string): Topico[] {
   const ordem = new Map(todos.map((el, i) => [el, i]));
   const indices = cabs.map((c) => ordem.get(c)!);
   const links = $('a').toArray().filter((a) => !$(a).closest('.itemMenu, #menu, #menuLateral').length && !$(a).find('.itemMenu').length);
+  const descricoes = descricoesDosTopicos($, cabs);
   cabs.forEach((c, k) => {
     const m = limpa($(c).text()).match(CAB_TOPICO)!;
     const ini = indices[k], fim = indices[k + 1] ?? Infinity;
@@ -328,7 +365,7 @@ export function parseConteudoTurma(html: string): Topico[] {
         ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
       });
     }
-    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], itens });
+    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], ...(descricoes[k] ? { descricao: descricoes[k] } : {}), itens });
   });
   return topicos;
 }
