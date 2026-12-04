@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deIso, diasDaTurma, inicioSemana, iso, normalizarHora, ordenar, prazoNoDia, sanear, somarDias, turnoDaTurma } from './agendaLogica.js';
+import { deIso, diasDaTurma, inicioSemana, iso, noPeriodo, normalizarHora, ordenar, prazoNoDia, sanear, somarDias, temAulaNoDia, turnoDaTurma, turnoNoDia } from './agendaLogica.js';
 
 test('datas locais: iso/deIso, semana começa na segunda e vira mês/ano', () => {
   const qui = deIso('2026-12-03'); // quinta
@@ -16,6 +16,21 @@ test('turmas: dias da semana e turno', () => {
   assert.deepEqual(diasDaTurma('Seg noite'), [1]);
   assert.deepEqual(diasDaTurma('sem dia'), []);
   assert.equal(turnoDaTurma('Ter e Sáb noite'), 'noite');
+  // turnos diferentes por dia (formato da API: "Seg manhã · Qua tarde")
+  assert.deepEqual(diasDaTurma('Seg manhã · Qua tarde'), [1, 3]);
+  assert.equal(turnoNoDia('Seg manhã · Qua tarde', 3), 'tarde');
+  assert.equal(turnoNoDia('Seg manhã · Qua tarde', 1), 'manhã');
+  assert.equal(turnoNoDia('Ter e Sáb noite', 6), 'noite');
+});
+
+test('aula só dentro do período da turma (férias e semestre encerrado ficam de fora)', () => {
+  const t = { dias: 'Sex noite', periodo: '03/08 – 18/12' };
+  assert.ok(temAulaNoDia(t, deIso('2026-12-04')));
+  assert.ok(!temAulaNoDia(t, deIso('2026-12-25')), 'depois do fim');
+  assert.ok(!temAulaNoDia(t, deIso('2026-07-31')), 'antes do início');
+  assert.ok(!temAulaNoDia(t, deIso('2026-12-03')), 'quinta não é dia da turma');
+  assert.ok(noPeriodo('', deIso('2026-01-01')), 'sem período: não esconde nada');
+  assert.ok(noPeriodo('01/12 – 28/02', deIso('2027-01-15')) && !noPeriodo('01/12 – 28/02', deIso('2027-06-01')), 'período que vira o ano');
 });
 
 test('prazos do SIGAA batem com o dia (ano só se vier)', () => {

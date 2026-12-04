@@ -10,6 +10,8 @@ services:
       # Opcional: lista de usuários do SIGAA liberados (separados por vírgula). Vazio = qualquer aluno.
       ALLOWED_USERS: ${ALLOWED_USERS:-}
       MAX_SESSOES: ${MAX_SESSOES:-300}
+      # Logins conversando com o SIGAA ao mesmo tempo (uma turma entrando junta no começo da aula).
+      MAX_LOGINS: ${MAX_LOGINS:-20}
     # Sem "ports": a API só é alcançável pelo nginx, dentro da rede Docker.
     read_only: true
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]

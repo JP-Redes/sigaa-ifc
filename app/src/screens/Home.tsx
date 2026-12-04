@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 import { Card, Stat } from '../components/ui';
-import { DIAS_SEMANA, diasDaTurma, turnoDaTurma } from '../data/agendaLogica';
+import { DIAS_SEMANA, diasDaTurma, temAulaNoDia, turnoNoDia } from '../data/agendaLogica';
 import { Dados } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
@@ -13,9 +13,8 @@ type Props = { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () =>
 export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSemestre }: Props) {
   const hoje = new Date();
   const dia = hoje.getDay();
-  // uma turma pode ter aula em mais de um dia ("Ter e Sáb noite"): vale qualquer um deles
-  const temAulaHoje = (dias: string) => diasDaTurma(dias).includes(dia);
-  const turmaHoje = dados.turmas.find((t) => temAulaHoje(t.dias));
+  // uma turma pode ter aula em mais de um dia ("Ter e Sáb noite"): vale qualquer um deles, dentro do período da turma
+  const turmaHoje = dados.turmas.find((t) => temAulaNoDia(t, hoje));
   const aviso = dados.turmas.find((t) => t.aviso);
   const primeiro = dados.aluno.nome.split(' ').slice(0, 2).join(' ');
 
@@ -32,7 +31,7 @@ export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSe
       {turmaHoje ? (
         <Pressable onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
           <View style={s.heroTop}>
-            <Text style={s.heroKicker}>{QUANDO[turnoDaTurma(turmaHoje.dias)] ?? 'HOJE'}</Text>
+            <Text style={s.heroKicker}>{QUANDO[turnoNoDia(turmaHoje.dias, dia)] ?? 'HOJE'}</Text>
             <Text style={s.heroChip}>{turmaHoje.local}</Text>
           </View>
           <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
@@ -57,7 +56,7 @@ export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSe
       <View style={{ gap: 10 }}>
         <Text style={s.section}>Sua semana</Text>
         {dados.turmas.map((t) => {
-          const hojeAtiva = temAulaHoje(t.dias);
+          const hojeAtiva = temAulaNoDia(t, hoje);
           const dias = diasDaTurma(t.dias).map((d) => DIAS_SEMANA[d]).join('/') || t.diaSemana;
           return (
             <Pressable key={t.id} onPress={() => abrirTurma(t.id)} accessibilityRole="button"

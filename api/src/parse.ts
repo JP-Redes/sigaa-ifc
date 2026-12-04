@@ -10,31 +10,82 @@ const CORES = ['#0E7C86', '#17713D', '#12301F', '#8A5A00', '#4B3FA0', '#A23B72']
 const pega = (txt: string, re: RegExp) => limpa(txt.match(re)?.[1] ?? '');
 const chave = (s: string) => limpa(s).toUpperCase();
 const slug = (s: string) => chave(s).normalize('NFD').replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+// Preposições só no meio do nome; lookarounds porque \b não reconhece letras acentuadas ("À", "Às").
 export const titulo = (s: string) =>
   s.toLowerCase().replace(/(^|\s|–|-)(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
-    .replace(/\b(Da|De|Do|Das|Dos|E|Em|Ao|À|Às)\b/g, (m) => m.toLowerCase())
+    .replace(/(?<=\s)(Da|De|Do|Das|Dos|E|Em|Ao|À|Às)(?=\s)/gu, (m) => m.toLowerCase())
     .replace(/\bIot\b/g, 'IoT').replace(/\b(Ii|Iii)\b/g, (m) => m.toUpperCase());
 
-/** "3N1234 7N12" -> { dias: "Ter e Sáb noite", diaSemana: "Ter" } */
+/**
+ * "3N1234 7N12" -> { dias: "Ter e Sáb noite", diaSemana: "Ter" }
+ * Turnos diferentes ficam separados: "2M12 4T34" -> "Seg manhã · Qua tarde".
+ */
 export function parseHorario(codigos: string[]) {
-  const partes: { dia: Turma['diaSemana']; turno: string }[] = [];
+  const porTurno = new Map<string, Turma['diaSemana'][]>();
+  let primeiro: Turma['diaSemana'] | undefined;
   for (const c of codigos) {
     const m = c.match(/^([2-7]+)([MTN])\d+$/);
     if (!m) continue;
-    for (const d of m[1]) partes.push({ dia: DIAS[d], turno: TURNOS[m[2]] });
+    const turno = TURNOS[m[2]];
+    const dias = porTurno.get(turno) ?? [];
+    for (const d of m[1]) {
+      primeiro ??= DIAS[d];
+      if (!dias.includes(DIAS[d])) dias.push(DIAS[d]);
+    }
+    porTurno.set(turno, dias);
   }
-  if (!partes.length) return { dias: '', diaSemana: 'Seg' as const };
-  return { dias: `${partes.map((p) => p.dia).join(' e ')} ${partes[0].turno}`, diaSemana: partes[0].dia };
+  if (!primeiro) return { dias: '', diaSemana: 'Seg' as const };
+  return { dias: [...porTurno].map(([turno, dias]) => `${dias.join(' e ')} ${turno}`).join(' · '), diaSemana: primeiro };
+}
+
+const HORARIO = /\b[2-7]+[MTN]\d+\b/;
+
+/** Id curto, legível e único na lista: repetido ganha "-t2", "-t3"… e sempre cabe nos 80 caracteres que a API aceita. */
+function idUnico(base: string, usados: Set<string>): string {
+  const b = base.slice(0, 74) || 'turma';
+  let id = b;
+  for (let k = 2; usados.has(id); k++) id = `${b}-t${k}`;
+  usados.add(id);
+  return id;
+}
+
+/**
+ * Linhas de turma do portal: <tr> com <td class="descricao"> (nome no <a>) e um código de horário em outra célula.
+ * Os ids saem daqui tanto para montar as turmas quanto para achar o link certo ao abrir uma delas.
+ */
+export function turmasDoPortal($: cheerio.CheerioAPI) {
+  const usados = new Set<string>();
+  return $('tr').toArray().flatMap((tr) => {
+    const tds = $(tr).children('td').toArray();
+    const desc = tds.find((td) => $(td).hasClass('descricao'));
+    if (!desc) return [];
+    const link = $(desc).find('a').first();
+    const nome = limpa(link.text());
+    const i = tds.findIndex((td) => td !== desc && HORARIO.test($(td).text()));
+    if (!nome || i < 1) return [];
+    return [{ id: idUnico(slug(nome), usados), nome, link, tds, i }];
+  });
 }
 
 const nota = (s: string) => { const v = limpa(s); return v === '--' ? '' : v; };
 
-/** Página "Relatório de Notas do Aluno(a)": uma table.tabelaRelatorio por semestre (a primeira é a atual). */
+const SEMESTRE_TXT = /\b\d{4}\.\d\b/g;
+const ultimoSemestre = (txt: string) => txt.match(SEMESTRE_TXT)?.at(-1);
+
+/**
+ * Página "Relatório de Notas do Aluno(a)": uma table.tabelaRelatorio por semestre (a primeira é a atual).
+ * O semestre de cada tabela é o da legenda dela ou, sem legenda, o último "AAAA.N" escrito antes dela;
+ * outros semestres soltos na página ("Entrada: 2025.1") não deslocam os rótulos.
+ */
 export function parseNotas(html: string): Periodo[] {
   const $ = cheerio.load(html);
   const periodos: Periodo[] = [];
-  const semestres = limpa($('body').text()).match(/\b\d{4}\.[12]\b/g) ?? [];
-  const unicos = [...new Set(semestres)];
+  const inicios = [...html.matchAll(/<table\b[^>]*\btabelaRelatorio\b/gi)].map((m) => m.index);
+  const antesDa = (i: number) => {
+    if (inicios[i] === undefined) return undefined;
+    const trecho = html.slice(i > 0 ? inicios[i - 1] : 0, inicios[i]).replace(/<[^>]*>/g, ' ');
+    return ultimoSemestre(trecho);
+  };
   $('table.tabelaRelatorio').each((i, t) => {
     const disciplinas: Disciplina[] = [];
     $(t).find('tr').each((_, tr) => {
@@ -46,7 +97,8 @@ export function parseNotas(html: string): Periodo[] {
         resultado: nota($(c[5]).text()), faltas: nota($(c[6]).text()), situacao: nota($(c[7]).text()),
       });
     });
-    periodos.push({ semestre: unicos[i] ?? `[período ${i + 1}]`, disciplinas });
+    const legenda = ultimoSemestre(limpa($(t).find('caption').text() || $(t).find('tr').first().text()));
+    periodos.push({ semestre: legenda ?? antesDa(i) ?? `[período ${i + 1}]`, disciplinas });
   });
   return periodos;
 }
@@ -76,25 +128,19 @@ export function parsePortal(html: string, historico: Periodo[] = []): Dados {
   // --- turmas: <tr> com <td class="descricao"> (nome em <a>), depois local e horário em <td class="info"> ---
   const turmas: Turma[] = [];
   const chaves = new Map<string, Turma>();
-  $('tr').each((_, tr) => {
-    const tds = $(tr).children('td').toArray();
-    const desc = tds.find((td) => $(td).hasClass('descricao'));
-    if (!desc) return;
-    const nomeTurma = limpa($(desc).find('a').first().text());
-    const i = tds.findIndex((td) => td !== desc && /\b[2-7]+[MTN]\d+\b/.test($(td).text()));
-    if (!nomeTurma || i < 1) return;
+  for (const { id, nome: nomeTurma, tds, i } of turmasDoPortal($)) {
     const horarioTxt = limpa($(tds[i]).text());
-    const codigos = horarioTxt.match(/\b[2-7]+[MTN]\d+\b/g)!;
+    const codigos = horarioTxt.match(new RegExp(HORARIO, 'g'))!;
     const periodo = horarioTxt.match(/\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)/);
     const { dias, diaSemana } = parseHorario(codigos);
     const t: Turma = {
-      id: slug(nomeTurma), nome: titulo(nomeTurma), codigo: codigos.join(' · '), dias, diaSemana,
+      id, nome: titulo(nomeTurma), codigo: codigos.join(' · '), dias, diaSemana,
       local: limpa($(tds[i - 1]).text()), periodo: periodo ? `${periodo[1]} – ${periodo[2]}` : '',
       cor: CORES[turmas.length % CORES.length],
     };
     turmas.push(t);
-    chaves.set(chave(nomeTurma), t);
-  });
+    if (!chaves.has(chave(nomeTurma))) chaves.set(chave(nomeTurma), t);
+  }
 
   // --- avisos: div.rotator, uma <table> por aviso (linha 1: "data - TURMA (semestre)"; linha 2: texto) ---
   $('div.rotator table').each((_, tb) => {
@@ -174,11 +220,8 @@ export function parseTurmasAnteriores(html: string, historico: Periodo[] = []): 
     const codigos = horarioTxt.match(/\b[2-7]+[MTN]\d+\b/g) ?? [];
     const periodo = horarioTxt.match(/\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)/);
     const { dias, diaSemana } = parseHorario(codigos);
-    // id estável e legível: nome + semestre ("banco-de-dados-2026-1"); repetido no mesmo semestre ganha "-t2", "-t3"…
-    const baseId = `${slug(nomeBruto)}-${semestre.replace('.', '-')}`.slice(0, 74);
-    let id = baseId;
-    for (let k = 2; usados.has(id); k++) id = `${baseId}-t${k}`;
-    usados.add(id);
+    // id estável e legível: nome + semestre ("banco-de-dados-2026-1")
+    const id = idUnico(`${slug(nomeBruto)}-${semestre.replace('.', '-')}`, usados);
     const notas = historico.find((p) => p.semestre === semestre)?.disciplinas
       // pelo código do componente; o nome só vale quando falta código (duas turmas podem ter o mesmo nome)
       .find((d) => (componente && d.codigo ? d.codigo.toUpperCase() === componente.toUpperCase() : chave(d.nome) === chave(nomeBruto)));
@@ -239,10 +282,50 @@ export function parseAndamento(html: string): Andamento | null {
 
 const ehDoSigaa = (href: string) => { try { return new URL(href).host === HOST_SIGAA; } catch { return false; } };
 
-const CAB_TOPICO = /^(?:\d+\.\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
+// "5. HTTP (02/09/2026 - 02/09/2026)" e "17 - Avaliação 03 (03/12/2026 - 03/12/2026)": a numeração sai do título.
+// Aviso de aula cancelada vem com uma data só: "Não Haverá Aula (15/12/2026)".
+const CAB_TOPICO = /^(?:\d+\s*[.\-–]\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}(?:\s*-\s*(\d{2}\/\d{2})\/\d{4})?\)$/;
+/** Cada material fica num div.item (link + div.descricao-item): o texto dele vai com o item, não com o tópico. */
+const FORA_DO_TEXTO = '.item, .itemMenu, #menu, #menuLateral';
+const MAX_DESCRICAO = 2000;
+const BLOCO = /^(p|div|br|li|ul|ol|tr|td|table|h[1-6]|blockquote|pre|hr|center)$/i;
+
+/** Junta espaços dentro das linhas, tira linhas vazias repetidas e limita o tamanho. */
+function textoComLinhas(bruto: string): string {
+  const t = bruto.split('\n').map((l) => l.replace(/[ \t ]+/g, ' ').trim()).join('\n').replace(/\n{2,}/g, '\n').trim();
+  return t.length > MAX_DESCRICAO ? `${t.slice(0, MAX_DESCRICAO - 1).trimEnd()}…` : t;
+}
+
+/**
+ * O que o professor escreveu em cada tópico: o texto que vem depois do cabeçalho e antes do próximo, em ordem de
+ * documento, sem os links (que já viram itens) nem o menu. As quebras de bloco (<p>, <br>, <li>…) viram linhas.
+ * Só olha dentro do menor elemento que contém todos os cabeçalhos, para não pegar o rodapé ou a barra lateral.
+ */
+function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: ReturnType<cheerio.CheerioAPI>[number][]): string[] {
+  const textos = cabs.map(() => '');
+  const indice = new Map(cabs.map((c, i) => [c, i]));
+  let raiz = cabs[0].parent ?? cabs[0];
+  while (raiz.parent && !cabs.every((c) => c === raiz || $.contains(raiz as never, c as never))) raiz = raiz.parent;
+  let atual = -1;
+  const visitar = (no: ReturnType<cheerio.CheerioAPI>[number]) => {
+    if (no.type === 'text') { if (atual >= 0) textos[atual] += $(no).text(); return; }
+    if (no.type !== 'tag') return; // comentários, scripts e estilos não entram
+    const k = indice.get(no);
+    if (k !== undefined) { atual = k; return; } // o cabeçalho em si não faz parte do texto
+    const nome = 'name' in no ? String(no.name) : '';
+    if (/^(a|script|style|noscript)$/i.test(nome) || $(no).is(FORA_DO_TEXTO)) return;
+    const bloco = BLOCO.test(nome);
+    if (bloco && atual >= 0) textos[atual] += '\n';
+    for (const f of $(no).contents().toArray()) visitar(f);
+    if (bloco && atual >= 0) textos[atual] += '\n';
+  };
+  for (const f of $(raiz).contents().toArray()) visitar(f);
+  return textos.map(textoComLinhas);
+}
 
 /** `temArquivo`: o link traz o id de um material da turma (baixável mesmo sem extensão no título). */
-function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico['tipo'] {
+function tipoItem(titulo: string, href: string, temArquivo: boolean, ehTarefa: boolean): ItemTopico['tipo'] {
+  if (ehTarefa) return 'tarefa';
   if (temArquivo) return 'arquivo';
   if (/\(Link Externo\)/i.test(titulo) || /^https?:\/\//i.test(href)) return /v[ií]deo/i.test(titulo) ? 'video' : 'link';
   if (/v[ií]deo/i.test(titulo)) return 'video';
@@ -251,9 +334,9 @@ function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico
 }
 
 /**
- * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)") e os
- * materiais postados dentro de cada um. Não depende de classes CSS: acha os cabeçalhos pelo texto e
- * agrupa os links que vêm depois de cada um, em ordem de documento.
+ * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)"), o texto que o professor
+ * escreveu em cada um e os materiais postados dentro dele. Não depende de classes CSS: acha os cabeçalhos pelo texto
+ * e agrupa o que vem depois de cada um, em ordem de documento.
  */
 export function parseConteudoTurma(html: string): Topico[] {
   const $ = cheerio.load(html);
@@ -265,6 +348,7 @@ export function parseConteudoTurma(html: string): Topico[] {
   const ordem = new Map(todos.map((el, i) => [el, i]));
   const indices = cabs.map((c) => ordem.get(c)!);
   const links = $('a').toArray().filter((a) => !$(a).closest('.itemMenu, #menu, #menuLateral').length && !$(a).find('.itemMenu').length);
+  const descricoes = descricoesDosTopicos($, cabs);
   cabs.forEach((c, k) => {
     const m = limpa($(c).text()).match(CAB_TOPICO)!;
     const ini = indices[k], fim = indices[k + 1] ?? Infinity;
@@ -275,19 +359,36 @@ export function parseConteudoTurma(html: string): Topico[] {
       const bruto = limpa($(a).text());
       if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) continue; // ignora o rodapé (versão do SIGAA)
       const href = $(a).attr('href') ?? '';
-      const arquivo = idArquivo($(a).attr('onclick') ?? '');
+      const onclick = $(a).attr('onclick') ?? '';
+      const arquivo = idArquivo(onclick);
       const externo = /^https?:\/\//i.test(href) && !ehDoSigaa(href);
-      const tipo = tipoItem(bruto, href, !!arquivo);
+      // tarefa: o link abre o envio da tarefa no SIGAA, não baixa nada ("idEnviarMaterialTarefa")
+      const ehTarefa = /Tarefa/.test(`${$(a).attr('id') ?? ''} ${onclick}`);
+      const tipo = tipoItem(bruto, href, !!arquivo, ehTarefa);
+      const descricao = descricaoItem(limpa($(a).closest('.item').find('.descricao-item').first().text()));
       itens.push({
         titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
         tipo,
+        ...(descricao ? { descricao } : {}),
         ...(externo ? { url: href } : {}),
         ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
       });
     }
-    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], itens });
+    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3] ?? m[2], ...(descricoes[k] ? { descricao: descricoes[k] } : {}), itens });
   });
   return topicos;
+}
+
+const hora = (h: string, m: string) => `${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
+/**
+ * Texto que acompanha um material. O prazo da tarefa vem como "Inicia em 30/11/2026 às 0h 0 e finaliza em
+ * 30/11/2026 às 23h 59" e vira "30/11/2026 às 00:00 até 30/11/2026 às 23:59".
+ */
+function descricaoItem(txt: string): string | undefined {
+  if (!txt) return undefined;
+  const p = txt.match(/^Inicia em (\d{2}\/\d{2}\/\d{4}) às (\d{1,2})h\s*(\d{1,2}) e finaliza em (\d{2}\/\d{2}\/\d{4}) às (\d{1,2})h\s*(\d{1,2})$/i);
+  if (p) return `${p[1]} às ${hora(p[2], p[3])} até ${p[4]} às ${hora(p[5], p[6])}`;
+  return txt.length > 500 ? `${txt.slice(0, 499).trimEnd()}…` : txt;
 }
 
 /** Id do arquivo num link da lista de materiais: jsfcljs(formAva, {..., 'id':'HEX'}). */

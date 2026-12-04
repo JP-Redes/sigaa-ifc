@@ -40,13 +40,14 @@ export class Tentativas {
     if (!e || e.ate < Date.now()) return 0;
     return e.n >= this.max ? e.ate - Date.now() : 0;
   }
-  bloqueado(chave: string) { return this.restante(chave) > 0; }
   falha(chave: string) {
     const agora = Date.now();
     const e = this.m.get(chave);
     if (!e || e.ate < agora) {
+      this.m.delete(chave);
       if (this.m.size >= this.maxChaves) this.varrer();
-      if (this.m.size >= this.maxChaves) return; // cheio: melhor não crescer sem limite
+      // Cheio: sai a chave mais antiga. Parar de contar desligaria o bloqueio para todo mundo.
+      if (this.m.size >= this.maxChaves) this.m.delete(this.m.keys().next().value as string);
       this.m.set(chave, { n: 1, ate: agora + this.janelaMs });
     } else e.n++;
   }
