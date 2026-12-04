@@ -202,12 +202,14 @@ test('API: logout aceita JSON vazio (como o app antigo manda) e JSON quebrado co
   assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { 'content-type': 'application/json' }, payload: '{"__proto__":{"x":1},"usuario":"a.b.c","senha":"x"}' })).statusCode, 400);
 });
 
-test('API: muitas senhas erradas do mesmo IP (usuários diferentes) bloqueiam aquele IP, não os outros', async () => {
-  for (let i = 0; i < 50; i++) assert.equal((await login(`chute${i}`, 'errada', '4.4.4.7')).statusCode, 401, `tentativa ${i}`);
-  const r = await login('aluno.legitimo', 'certa', '4.4.4.7');
-  assert.equal(r.statusCode, 429);
-  assert.ok(Number(r.headers['retry-after']) > 0);
-  assert.equal((await login('aluno.legitimo', 'certa', '4.4.4.8')).statusCode, 200, 'outro IP continua entrando');
+test('API: campus — muitas senhas erradas no mesmo IP não tiram o login de quem acerta', async () => {
+  for (let i = 0; i < 80; i++) assert.equal((await login(`chute${i}`, 'errada', '4.4.4.7')).statusCode, 401, `tentativa ${i}`);
+  assert.equal((await login('aluno.legitimo', 'certa', '4.4.4.7')).statusCode, 200);
+});
+
+test('API: campus — uma turma inteira entrando ao mesmo tempo não recebe "servidor ocupado"', async () => {
+  const r = await Promise.all(Array.from({ length: 15 }, (_, i) => login(`turma.junta${i}`, 'certa', '4.4.4.9')));
+  assert.deepEqual(r.map((x) => x.statusCode), Array(15).fill(200));
 });
 
 test('API: id de arquivo e turma são validados', async () => {
