@@ -13,11 +13,13 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 ## O que tem
 
 - **Início:** aula de hoje, semana, próximas atividades, média e **seletor de semestre** (as turmas dos semestres anteriores aparecem na aba Turmas, com materiais, notas e frequência daquela época)
-- **Turmas:** professor, notas, frequência e postagens, com **Abrir** e **Baixar** para os materiais
+- **Login:** opção **"Salvar senha neste celular"** (desligada por padrão), guardada só no cofre do aparelho
+- **Turmas:** professor, notas, frequência e postagens: o **texto que o professor escreve** em cada tópico, **tarefas com prazo**, avisos de aula cancelada e **Abrir** e **Baixar** para os materiais
 - **Agenda:** aulas da semana, prazos e suas próprias marcações (provas, trabalhos, lembretes), salvas só no celular
 - **Plano de ensino e programa** de cada turma: cronograma, avaliações, ementa, objetivos e conteúdo
 - **Notas e frequência:** faltas por dia e limite de 25%
 - **Perfil:** progresso do curso, MC/IRA, **documentos** (comprovante de matrícula, declaração de vínculo, atestado de frequência) e **tema escuro**
+- **Animações:** telas que deslizam, listas em cascata, botões que reagem ao toque e barras que enchem; somem se o celular estiver com "Remover animações" ligado
 
 ## Telas
 
@@ -37,11 +39,21 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 App (Expo / React Native)  ──HTTPS──▶  API (Node + Fastify)  ──▶  SIGAA
 ```
 
-A API entra no SIGAA com os dados do aluno e devolve JSON para o app. O app só guarda um token de sessão no cofre do aparelho; a senha não é gravada.
+A API entra no SIGAA com os dados do aluno e devolve JSON para o app. O servidor nunca grava a senha. No celular fica só o token de sessão no cofre do aparelho, e a senha apenas se o aluno ligar "Salvar senha". Detalhes em [`docs/SEGURANCA.md`](docs/SEGURANCA.md).
+
+Pensado para o campus: a turma inteira pode entrar ao mesmo tempo pelo mesmo Wi-Fi (não há limite por IP).
+
+| Pasta | O quê |
+|---|---|
+| [`app/`](app/README.md) | app Expo SDK 58 / React Native 0.88 |
+| [`api/`](api/README.md) | API Node 24 + Fastify 5, roda em Docker atrás do nginx |
+| [`docs/`](docs) | segurança e como gerar o APK |
 
 ## Baixar
 
-APK para Android na aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/releases).
+APK para Android na aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/releases) (versão atual: **v0.6.0**). Quem já tem a v0.3.0 ou mais nova instala por cima; versões anteriores precisam ser desinstaladas antes.
+
+Cada tag `v*` gera e publica um APK assinado automaticamente (veja [`docs/APK.md`](docs/APK.md)).
 
 ## Aviso
 
