@@ -163,6 +163,23 @@ test('tópicos: o texto que o professor escreveu vem junto, com as quebras de li
   assert.ok(longo[0].descricao!.length <= 2000, 'texto enorme é cortado');
 });
 
+test('tópicos com a estrutura real (div.topico-aula): tarefa com prazo e aula cancelada com uma data só', () => {
+  const tarefa = `jsfcljs(document.getElementById('formAva'),{'formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa':'formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa','id':'36286093'},'');`;
+  const html = `<body><div id="conteudo">
+  <div class="topico-aula"><div class="titulo">Apresentação do Trabalho Final (01/12/2026 - 01/12/2026) <small><i></i></small></div>
+   <div class="conteudotopico"><p><span>Apresentação do Trabalho Final e encerramento da disciplina.</span></p>
+    <div class="item"><img src="/sigaa/img/porta_arquivos/icones/tarefa.png">&nbsp;<a id="formAva:x:31:listaMateriais:0:idEnviarMaterialTarefa" href="#" onclick="${tarefa}"> Envio do trabalho Final</a>
+     <div class="descricao-item"><span>Inicia em 30/11/2026 &agrave;s 0h 0 e finaliza em 30/11/2026 &agrave;s 23h 59</span></div></div></div></div>
+  <div class="topico-aula"><div class="titulo"><span style="color:red">N&atilde;o Haver&aacute; Aula</span><span style="color:red"> (15/12/2026) </span></div>
+   <div class="conteudotopico"><p>Data prevista para aplica&ccedil;&atilde;o do exame final, portanto n&atilde;o haver&aacute; aula.</p></div></div>
+  </div></body>`;
+  const t = parseConteudoTurma(html);
+  assert.deepEqual(t.map((x) => [x.titulo, x.inicio, x.fim]), [['Apresentação do Trabalho Final', '01/12', '01/12'], ['Não Haverá Aula', '15/12', '15/12']]);
+  assert.equal(t[0].descricao, 'Apresentação do Trabalho Final e encerramento da disciplina.', 'o prazo da tarefa não entra no texto do tópico');
+  assert.deepEqual(t[0].itens, [{ titulo: 'Envio do trabalho Final', tipo: 'tarefa', descricao: '30/11/2026 às 00:00 até 30/11/2026 às 23:59' }], 'tarefa não vira arquivo para baixar');
+  assert.equal(t[1].descricao, 'Data prevista para aplicação do exame final, portanto não haverá aula.');
+});
+
 test('id do arquivo vem do link jsfcljs da lista de materiais (HTML real)', () => {
   const oc = "if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('formAva'),{'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386':'formAva:j_id_jsp_1_323:0:listaMateriais:0:j_id_jsp_1_386','id':'C237324C4A249C5B8CA1'},'_blank');}return false";
   assert.equal(idArquivo(oc), 'C237324C4A249C5B8CA1');
