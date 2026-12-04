@@ -67,8 +67,14 @@ export function parsePrograma(html: string): Programa {
  * Relatórios do SIGAA (comprovante etc.) viram HTML autônomo para o app imprimir em PDF no aparelho:
  * sem scripts, formulários, imagens, links ou referências externas.
  */
-/** CSS sem nada que busque recurso de fora (imagens, fontes, outras folhas de estilo). */
-const semRecursos = (css: string) => css.replace(/@import[^;]*;?/gi, '').replace(/url\s*\([^)]*\)/gi, 'none').replace(/expression\s*\(/gi, '(');
+/**
+ * CSS sem nada que busque recurso de fora (imagens, fontes, outras folhas de estilo).
+ * Os escapes de CSS são decodificados antes ("u\72l(" é "url("): senão o url( passaria pelas regex.
+ */
+const semEscapes = (css: string) => css
+  .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h: string) => { const n = parseInt(h, 16); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ''; })
+  .replace(/\\([\s\S])/g, '$1').replace(/\\/g, '');
+const semRecursos = (css: string) => semEscapes(css).replace(/@import[^;]*;?/gi, '').replace(/url\s*\([^)]*\)/gi, 'none').replace(/expression\s*\(/gi, '(');
 
 export function sanitizarRelatorio(html: string): string {
   const $ = cheerio.load(html);
@@ -80,7 +86,7 @@ export function sanitizarRelatorio(html: string): string {
       if (/^on/i.test(nome) || /^(href|src|srcset|action|formaction|background|poster|lowsrc|dynsrc|data|xlink:href|ping)$/i.test(nome)) el.removeAttr(nome);
     }
     const estilo = el.attr('style');
-    if (estilo && /url\s*\(|expression\s*\(|@import/i.test(estilo)) el.attr('style', semRecursos(estilo));
+    if (estilo) el.attr('style', semRecursos(estilo));
   });
   const estilos = $('style').map((_, s) => semRecursos($(s).text())).get().join('\n').replace(/<\/style/gi, '');
   $('style').remove();

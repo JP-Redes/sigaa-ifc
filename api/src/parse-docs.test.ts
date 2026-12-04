@@ -64,3 +64,11 @@ test('sanitizar relatório: atributos que carregam recursos externos também sae
   assert.match(out, /color:blue/);
   assert.doesNotMatch(out, /http:\/\/x|background="/i);
 });
+
+test('sanitizar relatório: url() escrita com escapes de CSS também sai', () => {
+  const out = sanitizarRelatorio(`<html><head><style>p{background:u\\72l(http://x/a.png)} h1{background:\\75rl(http://x/b.png)}</style></head>
+  <body><div id="conteudo"><p style="background:u\\72 l(http://x/c.png);color:green">Texto</p></div></body></html>`);
+  assert.match(out, /Texto/);
+  assert.match(out, /color:green/);
+  assert.doesNotMatch(out, /http:\/\/x/i);
+});
