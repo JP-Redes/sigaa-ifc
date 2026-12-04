@@ -90,7 +90,23 @@ async function apagarLocal() {
   await FileSystem.deleteAsync(LOCAL, { idempotent: true }).catch(() => {});
 }
 
-/** A senha vai só nesta chamada e nunca é guardada; só o token da sessão fica no cofre do aparelho. */
+// ---- "Salvar senha" (opcional, escolhido pelo aluno na tela de login) ----
+// Fica só no cofre do aparelho (Android Keystore / Keychain), legível só com o aparelho desbloqueado,
+// sem backup e sem sair do celular. Desligar a chave apaga na hora; sair da conta NÃO apaga
+// (é justamente para entrar de novo sem digitar).
+const CREDENCIAIS = 'sigaa_credenciais';
+export type Credenciais = { usuario: string; senha: string };
+
+export async function lerCredenciais(): Promise<Credenciais | null> {
+  try {
+    const c = JSON.parse((await SecureStore.getItemAsync(CREDENCIAIS)) ?? 'null');
+    return typeof c?.usuario === 'string' && typeof c?.senha === 'string' ? { usuario: c.usuario, senha: c.senha } : null;
+  } catch { return null; }
+}
+export const salvarCredenciais = (c: Credenciais) => SecureStore.setItemAsync(CREDENCIAIS, JSON.stringify(c), GUARDA);
+export const esquecerCredenciais = () => SecureStore.deleteItemAsync(CREDENCIAIS).catch(() => {});
+
+/** A senha vai só nesta chamada; o app só a guarda se o aluno ligar "Salvar senha" (veja acima). */
 export async function entrar(usuario: string, senha: string): Promise<void> {
   if (!API_URL) return; // modo demonstração: nada é enviado a lugar nenhum
   const { token } = await chamar('/login', { method: 'POST', body: JSON.stringify({ usuario, senha }) });
