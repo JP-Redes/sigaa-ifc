@@ -54,6 +54,7 @@ export const mockDetalhes: DetalheTurma[] = [
       { titulo: 'FTP e SSH', inicio: '12/08', fim: '12/08', itens: [{ titulo: 'Aula_2_FTP_SSH_2026.pdf', tipo: 'arquivo', arquivo: 'B1B2C3D4E5F60002' }] },
       { titulo: 'DHCP', inicio: '19/08', fim: '19/08', itens: [{ titulo: 'Aula_3_DHCP_2026.pdf', tipo: 'arquivo', arquivo: 'B1B2C3D4E5F60003' }, { titulo: 'Video de Apoio', tipo: 'video', url: 'https://exemplo.org' }, { titulo: 'Configuração Ambiente de testes', tipo: 'link', url: 'https://exemplo.org' }] },
       { titulo: 'NTP', inicio: '26/08', fim: '26/08', itens: [{ titulo: 'aula4-ntp.pdf', tipo: 'arquivo', arquivo: 'B1B2C3D4E5F60004' }] },
+      { titulo: 'Avaliação 03', inicio: '03/12', fim: '03/12', descricao: 'Avaliação teórica e sem consulta.\nConteúdo\n- Todo o conteúdo visto até agora.', itens: [] },
     ],
     andamento: { ministradas: '76', total: '72', pct: '106' }, avaliacoes: { av1: '10,0', av2: '9,0', av3: '', nota: '', reposicao: '' },
     frequencia: { presencas: '72', aulasRegistradas: '76', pctRegistradas: '100', aulasCH: '72', pctCH: '100', dias: dias(['21/10', 0], ['28/10', 4], ['04/11', 0]) } },
