@@ -46,11 +46,13 @@ export async function criarApp() {
   const sessoes = new Sessoes<Sessao>({
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
   });
-  // A proteção contra adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min, venha de onde vier.
-  // Por IP só contam as senhas erradas, com folga para o Wi-Fi do campus (a turma inteira sai pelo mesmo IP):
-  // 50 erros em 15 min só acontecem quando alguém testa senhas em muitos usuários, e aí o SIGAA poderia bloquear este servidor.
+  // Sem limite por IP: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público, e um limite por IP tiraria o login
+  // de todo mundo. A proteção contra adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min,
+  // venha de onde vier.
   const falhasUsuario = new Tentativas(5, 15 * MIN);
-  const falhasIp = new Tentativas(50, 15 * MIN);
+  // Logins conversando com o SIGAA ao mesmo tempo (cada um leva alguns segundos). Folga para uma turma entrar junta
+  // no começo da aula; o teto existe só para o servidor não abrir conexões sem limite com o SIGAA.
+  const MAX_LOGINS = num(process.env.MAX_LOGINS, 20);
   let loginsAtivos = 0;
   let downloadsAtivos = 0;
   /** Vaga de download (3 no servidor todo): só ocupa enquanto baixa, nunca enquanto espera a fila da sessão. */
@@ -124,20 +126,19 @@ export async function criarApp() {
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
 
     const chaveU = `u:${hmac(cred.usuario.toLowerCase())}`;
-    const chaveIp = `ip:${hmac(req.ip)}`;
-    const espera = Math.max(falhasUsuario.restante(chaveU), falhasIp.restante(chaveIp));
+    const espera = falhasUsuario.restante(chaveU);
     if (espera > 0) {
       reply.header('retry-after', String(Math.ceil(espera / 1000)));
       return reply.code(429).send({ erro: 'Muitas tentativas. Tente novamente em alguns minutos.' });
     }
-    if (loginsAtivos >= 5) return reply.code(503).send({ erro: 'Servidor ocupado. Tente novamente.' });
+    if (loginsAtivos >= MAX_LOGINS) return reply.code(503).send({ erro: 'Servidor ocupado. Tente novamente.' });
 
     const client = new SigaaClient();
     loginsAtivos++;
     try {
       await client.login(cred.usuario, cred.senha); // a senha não é guardada em lugar nenhum
     } catch (e) {
-      if (e instanceof SigaaError && e.status === 401) { falhasUsuario.falha(chaveU); falhasIp.falha(chaveIp); }
+      if (e instanceof SigaaError && e.status === 401) falhasUsuario.falha(chaveU);
       throw e;
     } finally { loginsAtivos--; }
     falhasUsuario.zerar(chaveU);
