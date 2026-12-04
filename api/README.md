@@ -1,13 +1,13 @@
 # API – SIGAA IFC
 
-Node 22+, Fastify 5, cheerio. Faz login no SIGAA, lê portal, notas, turma virtual (frequência, AV1–AV3, postagens, professores) e baixa materiais com a sessão do aluno.
+Node 24 (mínimo 22), Fastify 5, cheerio, TypeScript 7. Faz login no SIGAA, lê portal, notas, turma virtual (frequência, AV1–AV3, postagens, professores) e baixa materiais com a sessão do aluno.
 
 ## Rotas
 | Rota | Descrição |
 |---|---|
 | `POST /login` | `{usuario, senha}` → `{token}` (a senha não é guardada) |
 | `GET /me` | aluno (com `foto`), turmas, tarefas e histórico de notas |
-| `GET /detalhes` | por turma: frequência, avaliações, andamento, postagens e professores. `?semestre=2026.1` faz o mesmo com as turmas de um semestre anterior; `?novo=1` ignora o cache |
+| `GET /detalhes` | por turma: frequência, avaliações, andamento, postagens (tópicos com o texto do professor, materiais e tarefas com prazo) e professores. `?semestre=2026.1` faz o mesmo com as turmas de um semestre anterior; `?novo=1` ignora o cache |
 | `GET /semestres` | semestre atual e as turmas de cada semestre (página "Ver turmas anteriores"), com as notas do histórico; ids de turmas antigas valem em `/turma` e `/arquivo` |
 | `GET /turma?id=…&secoes=…` | conteúdo da turma sob demanda, em cache de 10 min: `participantes` (docentes e colegas com foto, curso, matrícula e e-mail), `plano` (metodologia, atendimento, cronograma, avaliações, referências), `avaliacoes` (datas), `noticias`, `tarefas`, `programa` (ementa, objetivos e conteúdo). Padrão: `participantes,plano`; pedir só o necessário é mais rápido (cada seção é uma ida ao SIGAA) |
 | `GET /foto?id=…&key=…` | foto de perfil em miniatura (160×160 JPEG, ~6 KB; o original do SIGAA tem ~700 KB), vinda dos campos `foto` de `/me` e `/turma`; cache no servidor e `cache-control: private, max-age=86400` |
@@ -26,7 +26,10 @@ npm ci
 npm test            # leitores (HTML de exemplo) e proteções (contra um SIGAA falso)
 npm run dev
 ```
-`npm run debug:html` salva o HTML do portal para ajustar os leitores (`SIGAA_USER`/`SIGAA_PASS`); o arquivo gerado tem dados pessoais e é ignorado pelo git.
+`npm run debug:html` salva `portal.html`, `notas.html` e `turma.html` (a primeira turma, ou a de `SIGAA_TURMA`) para ajustar os leitores, e mostra os tópicos lidos. Usa `SIGAA_USER`/`SIGAA_PASS`. Os arquivos têm dados pessoais e são ignorados pelo git: **nunca faça commit deles**.
+
+## Limites de login
+Pensados para o Wi-Fi do campus, onde todos saem pelo mesmo IP: **não há limite por IP**. 5 senhas erradas bloqueiam aquele usuário por 15 min, e até `MAX_LOGINS` logins rodam ao mesmo tempo (os demais recebem "Servidor ocupado").
 
 ## Variáveis de ambiente
 | Variável | Padrão | Descrição |
@@ -35,6 +38,7 @@ npm run dev
 | `PORT` | `3000` | porta |
 | `ALLOWED_USERS` | vazio | usuários liberados, separados por vírgula (vazio = qualquer aluno) |
 | `MAX_SESSOES` | `300` | teto de sessões simultâneas |
+| `MAX_LOGINS` | `20` | logins em andamento ao mesmo tempo |
 | `TRUST_PROXY` | redes privadas | de quais proxies aceitar `X-Forwarded-For` |
 
 ## Deploy (Docker + nginx)

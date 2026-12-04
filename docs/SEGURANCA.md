@@ -3,9 +3,9 @@
 ## O que já está protegido
 
 **Login e senhas**
-- A senha só existe na memória durante o login no SIGAA: não é gravada, não vai para log e não fica na sessão.
+- No servidor, a senha só existe na memória durante o login no SIGAA: não é gravada, não vai para log e não fica na sessão. (No celular, só se o aluno ligar "Salvar senha"; veja **App** abaixo.)
 - Entrada validada: `usuario` e `senha` precisam ser texto, com tamanho e caracteres plausíveis (objetos, listas e lixo são recusados com 400 antes de falar com o SIGAA).
-- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); no máximo 5 logins simultâneos no servidor. **Não há limite por IP**, de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público. O custo é que alguém pode testar até 4 senhas em cada um de muitos usuários diferentes sem ser barrado pelo IP.
+- Anti-força-bruta: 5 senhas erradas bloqueiam aquele usuário por 15 min (de qualquer IP); no máximo 20 logins simultâneos no servidor (`MAX_LOGINS`). **Não há limite por IP**, de propósito: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público. O custo é que alguém pode testar até 4 senhas em cada um de muitos usuários diferentes sem ser barrado pelo IP.
 - Quando o SIGAA encerra a sessão dele, a sessão da API é apagada na hora (não fica uma sessão morta na memória).
 - Usuários ficam na memória só como HMAC com chave aleatória por processo.
 - Opcional: `ALLOWED_USERS=ana,bia` libera só esses usuários (bom para a fase de testes com a turma).
