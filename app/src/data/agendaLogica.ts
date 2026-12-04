@@ -22,7 +22,28 @@ export function diasDaTurma(dias: string): number[] {
   const achados = [...dias.matchAll(/\b(Dom|Seg|Ter|Qua|Qui|Sex|Sáb)\b/g)].map((m) => DIAS_SEMANA.indexOf(m[1]));
   return [...new Set(achados)];
 }
-export const turnoDaTurma = (dias: string) => dias.match(/\b(manhã|tarde|noite)\b/i)?.[1]?.toLowerCase() ?? '';
+export const turnoDaTurma = (dias: string) => dias.match(/(manhã|tarde|noite)/i)?.[1]?.toLowerCase() ?? '';
+
+/** Turno da aula num dia: "Seg manhã · Qua tarde" na quarta -> "tarde" (getDay: Dom=0). */
+export function turnoNoDia(dias: string, dia: number): string {
+  const grupo = dias.split(' · ').find((g) => diasDaTurma(g).includes(dia));
+  return turnoDaTurma(grupo ?? dias);
+}
+
+/**
+ * A turma tem aula nesta data? Fora do período dela ("03/08 – 18/12", sem ano) não tem: férias e semestre encerrado.
+ * Sem período conhecido, vale qualquer data.
+ */
+export function noPeriodo(periodo: string, d: Date): boolean {
+  const m = periodo.match(/(\d{2})\/(\d{2})\D+(\d{2})\/(\d{2})/);
+  if (!m) return true;
+  const ini = Number(m[2]) * 100 + Number(m[1]), fim = Number(m[4]) * 100 + Number(m[3]);
+  const x = (d.getMonth() + 1) * 100 + d.getDate();
+  return ini <= fim ? x >= ini && x <= fim : x >= ini || x <= fim; // período que vira o ano (ex.: 01/12 – 28/02)
+}
+
+/** Turmas com aula nesta data: o dia da semana bate e a data está dentro do período da turma. */
+export const temAulaNoDia = (t: { dias: string; periodo: string }, d: Date) => diasDaTurma(t.dias).includes(d.getDay()) && noPeriodo(t.periodo, d);
 
 /** O prazo do SIGAA vem como "30/11 23:59", "01/12" ou "30/11/2026"; compara dia e mês (e o ano, se vier). */
 export function prazoNoDia(prazo: string, d: Date): boolean {

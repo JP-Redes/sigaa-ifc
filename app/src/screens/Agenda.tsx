@@ -3,8 +3,8 @@ import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { Card, Chip, Title } from '../components/ui';
 import { carregarAgenda, salvarAgenda } from '../data/agenda';
 import {
-  DIAS_SEMANA, Marcacao, MAX_MARCACOES, TIPOS, TipoMarcacao, deIso, diasDaTurma, dm, inicioSemana, iso, normalizarHora, novoId, ordenar,
-  prazoNoDia, somarDias, turnoDaTurma,
+  DIAS_SEMANA, Marcacao, MAX_MARCACOES, TIPOS, TipoMarcacao, deIso, dm, inicioSemana, iso, normalizarHora, novoId, ordenar,
+  prazoNoDia, somarDias, temAulaNoDia, turnoNoDia,
 } from '../data/agendaLogica';
 import { Dados } from '../data/types';
 import { colors, fonts, themed } from '../theme';
@@ -32,7 +32,7 @@ export default function Agenda({ dados }: { dados: Dados }) {
 
   const dias = useMemo(() => Array.from({ length: 7 }, (_, i) => somarDias(semana, i)), [semana]);
   const dataSel = deIso(dia);
-  const aulas = useMemo(() => dados.turmas.filter((t) => diasDaTurma(t.dias).includes(dataSel.getDay())), [dados, dia]);
+  const aulas = useMemo(() => dados.turmas.filter((t) => temAulaNoDia(t, dataSel)), [dados, dia]);
   const prazos = useMemo(() => dados.tarefas.filter((t) => prazoNoDia(t.prazo, dataSel)), [dados, dia]);
   const doDia = useMemo(() => ordenar(itens.filter((m) => m.data === dia)), [itens, dia]);
   const temAlgo = (d: Date) => itens.some((m) => m.data === iso(d)) || dados.tarefas.some((t) => prazoNoDia(t.prazo, d));
@@ -83,7 +83,7 @@ export default function Agenda({ dados }: { dados: Dados }) {
           <View style={[s.barra, { backgroundColor: t.cor }]} />
           <View style={{ flex: 1, paddingVertical: 12 }}>
             <Text style={s.nome}>{t.nome}</Text>
-            <Text style={s.meta}>Aula · {turnoDaTurma(t.dias) || t.dias} · {t.local}</Text>
+            <Text style={s.meta}>Aula · {turnoNoDia(t.dias, dataSel.getDay()) || t.dias} · {t.local}</Text>
           </View>
         </View>
       ))}
