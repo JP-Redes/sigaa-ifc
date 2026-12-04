@@ -27,7 +27,8 @@ export type Frequencia = {
 export type Avaliacoes = { av1: string; av2: string; av3: string; nota: string; reposicao: string };
 export type Andamento = { ministradas: string; total: string; pct: string };
 /** Dados que só existem dentro da turma virtual (um conjunto de requisições por turma). */
-export type ItemTopico = { titulo: string; tipo: 'arquivo' | 'link' | 'video' | 'outro'; url?: string; arquivo?: string };
+/** `tarefa`: envio de tarefa no SIGAA (não baixa nada); `descricao`: texto do material ou o prazo da tarefa. */
+export type ItemTopico = { titulo: string; tipo: 'arquivo' | 'link' | 'video' | 'tarefa' | 'outro'; descricao?: string; url?: string; arquivo?: string };
 /** Tópico de aula publicado pelo professor: o texto dele (com quebras de linha) e os materiais dentro. */
 export type Topico = { titulo: string; inicio: string; fim: string; descricao?: string; itens: ItemTopico[] };
 export type Novidade = { data: string; texto: string };

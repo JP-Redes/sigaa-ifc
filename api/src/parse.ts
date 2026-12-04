@@ -282,8 +282,11 @@ export function parseAndamento(html: string): Andamento | null {
 
 const ehDoSigaa = (href: string) => { try { return new URL(href).host === HOST_SIGAA; } catch { return false; } };
 
-// "5. HTTP (02/09/2026 - 02/09/2026)" e "17 - Avaliação 03 (03/12/2026 - 03/12/2026)": a numeração sai do título
-const CAB_TOPICO = /^(?:\d+\s*[.\-–]\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)$/;
+// "5. HTTP (02/09/2026 - 02/09/2026)" e "17 - Avaliação 03 (03/12/2026 - 03/12/2026)": a numeração sai do título.
+// Aviso de aula cancelada vem com uma data só: "Não Haverá Aula (15/12/2026)".
+const CAB_TOPICO = /^(?:\d+\s*[.\-–]\s*)?(.+?)\s*\((\d{2}\/\d{2})\/\d{4}(?:\s*-\s*(\d{2}\/\d{2})\/\d{4})?\)$/;
+/** Cada material fica num div.item (link + div.descricao-item): o texto dele vai com o item, não com o tópico. */
+const FORA_DO_TEXTO = '.item, .itemMenu, #menu, #menuLateral';
 const MAX_DESCRICAO = 2000;
 const BLOCO = /^(p|div|br|li|ul|ol|tr|td|table|h[1-6]|blockquote|pre|hr|center)$/i;
 
@@ -310,7 +313,7 @@ function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: ReturnType<cheerio.Ch
     const k = indice.get(no);
     if (k !== undefined) { atual = k; return; } // o cabeçalho em si não faz parte do texto
     const nome = 'name' in no ? String(no.name) : '';
-    if (/^(a|script|style|noscript)$/i.test(nome) || $(no).is('.itemMenu, #menu, #menuLateral')) return;
+    if (/^(a|script|style|noscript)$/i.test(nome) || $(no).is(FORA_DO_TEXTO)) return;
     const bloco = BLOCO.test(nome);
     if (bloco && atual >= 0) textos[atual] += '\n';
     for (const f of $(no).contents().toArray()) visitar(f);
@@ -321,7 +324,8 @@ function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: ReturnType<cheerio.Ch
 }
 
 /** `temArquivo`: o link traz o id de um material da turma (baixável mesmo sem extensão no título). */
-function tipoItem(titulo: string, href: string, temArquivo: boolean): ItemTopico['tipo'] {
+function tipoItem(titulo: string, href: string, temArquivo: boolean, ehTarefa: boolean): ItemTopico['tipo'] {
+  if (ehTarefa) return 'tarefa';
   if (temArquivo) return 'arquivo';
   if (/\(Link Externo\)/i.test(titulo) || /^https?:\/\//i.test(href)) return /v[ií]deo/i.test(titulo) ? 'video' : 'link';
   if (/v[ií]deo/i.test(titulo)) return 'video';
@@ -355,19 +359,36 @@ export function parseConteudoTurma(html: string): Topico[] {
       const bruto = limpa($(a).text());
       if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) continue; // ignora o rodapé (versão do SIGAA)
       const href = $(a).attr('href') ?? '';
-      const arquivo = idArquivo($(a).attr('onclick') ?? '');
+      const onclick = $(a).attr('onclick') ?? '';
+      const arquivo = idArquivo(onclick);
       const externo = /^https?:\/\//i.test(href) && !ehDoSigaa(href);
-      const tipo = tipoItem(bruto, href, !!arquivo);
+      // tarefa: o link abre o envio da tarefa no SIGAA, não baixa nada ("idEnviarMaterialTarefa")
+      const ehTarefa = /Tarefa/.test(`${$(a).attr('id') ?? ''} ${onclick}`);
+      const tipo = tipoItem(bruto, href, !!arquivo, ehTarefa);
+      const descricao = descricaoItem(limpa($(a).closest('.item').find('.descricao-item').first().text()));
       itens.push({
         titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
         tipo,
+        ...(descricao ? { descricao } : {}),
         ...(externo ? { url: href } : {}),
         ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
       });
     }
-    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3], ...(descricoes[k] ? { descricao: descricoes[k] } : {}), itens });
+    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3] ?? m[2], ...(descricoes[k] ? { descricao: descricoes[k] } : {}), itens });
   });
   return topicos;
+}
+
+const hora = (h: string, m: string) => `${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
+/**
+ * Texto que acompanha um material. O prazo da tarefa vem como "Inicia em 30/11/2026 às 0h 0 e finaliza em
+ * 30/11/2026 às 23h 59" e vira "30/11/2026 às 00:00 até 30/11/2026 às 23:59".
+ */
+function descricaoItem(txt: string): string | undefined {
+  if (!txt) return undefined;
+  const p = txt.match(/^Inicia em (\d{2}\/\d{2}\/\d{4}) às (\d{1,2})h\s*(\d{1,2}) e finaliza em (\d{2}\/\d{2}\/\d{4}) às (\d{1,2})h\s*(\d{1,2})$/i);
+  if (p) return `${p[1]} às ${hora(p[2], p[3])} até ${p[4]} às ${hora(p[5], p[6])}`;
+  return txt.length > 500 ? `${txt.slice(0, 499).trimEnd()}…` : txt;
 }
 
 /** Id do arquivo num link da lista de materiais: jsfcljs(formAva, {..., 'id':'HEX'}). */
