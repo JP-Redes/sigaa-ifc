@@ -1,5 +1,6 @@
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import { Card, Stat, Title } from '../components/ui';
+import { BarraAnimada, Toque } from '../components/anim';
 import { Documentos } from '../components/PerfilExtras';
 import { Dados } from '../data/types';
 import { colors, fonts, themed, useTema } from '../theme';
@@ -18,7 +19,7 @@ export default function Perfil({ dados, aoSair }: { dados: Dados; aoSair: () => 
       <Card>
         <Text style={s.meta}>Curso integralizado</Text>
         <Text style={s.big}>{a.integralizado}%</Text>
-        <View style={s.track}><View style={[s.fill, { width: `${Math.min(100, Number(a.integralizado) || 0)}%` }]} /></View>
+        <View style={s.track}><BarraAnimada pct={Number(a.integralizado) || 0} cor={colors.accent} style={s.fill} /></View>
         <Text style={s.meta}>{a.chPendente} h pendentes</Text>
       </Card>
       <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -30,7 +31,7 @@ export default function Perfil({ dados, aoSair }: { dados: Dados; aoSair: () => 
         <Text style={s.name}>Tema escuro</Text>
         <Switch value={escuro} onValueChange={alternar} accessibilityLabel="Tema escuro" trackColor={{ true: colors.accent, false: colors.muted }} thumbColor="#fff" ios_backgroundColor={colors.muted} />
       </Card>
-      <Pressable onPress={aoSair} accessibilityRole="button" style={s.sair}><Text style={s.sairText}>Sair</Text></Pressable>
+      <Toque onPress={aoSair} accessibilityRole="button" style={s.sair}><Text style={s.sairText}>Sair</Text></Toque>
     </View>
   );
 }
@@ -42,7 +43,7 @@ const s = themed(() => ({
   sairText: { fontFamily: fonts.bold, fontSize: 15, color: colors.dangerInk },
   big: { fontFamily: fonts.display, fontSize: 28, color: colors.ink },
   track: { height: 10, borderRadius: 5, backgroundColor: colors.chip, overflow: 'hidden', marginVertical: 6 },
-  fill: { height: 10, backgroundColor: colors.accent },
+  fill: { height: 10 },
   name: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
   meta: { fontFamily: fonts.body, fontSize: 14, color: colors.muted, lineHeight: 20 },
 }));

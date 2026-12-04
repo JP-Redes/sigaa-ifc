@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import { Card, Stat, Title } from '../components/ui';
+import { cascata, Entrada } from '../components/anim';
 import { Dados, DetalheTurma } from '../data/types';
 import { colors, fonts, themed } from '../theme';
 
@@ -16,10 +17,11 @@ export default function Notas({ dados, detalhes }: { dados: Dados; detalhes: Det
       </View>
 
       <Text style={s.section}>Semestre {dados.aluno.semestre}</Text>
-      {dados.turmas.map((t) => {
+      {dados.turmas.map((t, i) => {
         const a = detalhes?.find((d) => d.turmaId === t.id)?.avaliacoes;
         return (
-          <Card key={t.id}>
+          <Entrada key={t.id} atraso={cascata(i)}>
+          <Card>
             <Text style={s.name}>{t.nome}</Text>
             <View style={s.grid}>
               <Cel l="AV1" v={v(a?.av1)} /><Cel l="AV2" v={v(a?.av2)} /><Cel l="AV3" v={v(a?.av3)} />
@@ -27,6 +29,7 @@ export default function Notas({ dados, detalhes }: { dados: Dados; detalhes: Det
             </View>
             {!detalhes && <Text style={s.meta}>AV1–AV3 carregando…</Text>}
           </Card>
+          </Entrada>
         );
       })}
 

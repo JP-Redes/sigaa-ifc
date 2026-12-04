@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 import { Card, Stat } from '../components/ui';
+import { cascata, Entrada, Toque } from '../components/anim';
 import { DIAS_SEMANA, diasDaTurma, temAulaNoDia, turnoNoDia } from '../data/agendaLogica';
 import { Dados } from '../data/types';
 import { colors, fonts, themed } from '../theme';
@@ -29,41 +30,45 @@ export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSe
       </View>
 
       {turmaHoje ? (
-        <Pressable onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
-          <View style={s.heroTop}>
-            <Text style={s.heroKicker}>{QUANDO[turnoNoDia(turmaHoje.dias, dia)] ?? 'HOJE'}</Text>
-            <Text style={s.heroChip}>{turmaHoje.local}</Text>
-          </View>
-          <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
-          <Text style={s.heroSub}>Código {turmaHoje.codigo}</Text>
-        </Pressable>
+        <Entrada atraso={60}>
+          <Toque onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
+            <View style={s.heroTop}>
+              <Text style={s.heroKicker}>{QUANDO[turnoNoDia(turmaHoje.dias, dia)] ?? 'HOJE'}</Text>
+              <Text style={s.heroChip}>{turmaHoje.local}</Text>
+            </View>
+            <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
+            <Text style={s.heroSub}>Código {turmaHoje.codigo}</Text>
+          </Toque>
+        </Entrada>
       ) : (
         <Card><Text style={s.none}>Sem aula hoje.</Text></Card>
       )}
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Stat label="Média de conclusão" value={dados.aluno.mc.slice(0, 4)} />
-        <Pressable onPress={trocarSemestre} accessibilityRole="button" accessibilityLabel={`Semestre ${semestre}. Toque para escolher outro semestre`} style={s.semestre}>
+        <Toque onPress={trocarSemestre} accessibilityRole="button" accessibilityLabel={`Semestre ${semestre}. Toque para escolher outro semestre`} style={s.semestre}>
           <Text style={s.semLabel}>Semestre</Text>
           <View style={s.semLinha}>
             <Text style={s.semValor}>{semestre}</Text>
             <Text style={s.semSeta}>▾</Text>
           </View>
           <Text style={s.semDica}>{semestre === dados.aluno.semestre ? 'Ver anteriores' : 'Anterior · trocar'}</Text>
-        </Pressable>
+        </Toque>
       </View>
 
       <View style={{ gap: 10 }}>
         <Text style={s.section}>Sua semana</Text>
-        {dados.turmas.map((t) => {
+        {dados.turmas.map((t, i) => {
           const hojeAtiva = temAulaNoDia(t, hoje);
           const dias = diasDaTurma(t.dias).map((d) => DIAS_SEMANA[d]).join('/') || t.diaSemana;
           return (
-            <Pressable key={t.id} onPress={() => abrirTurma(t.id)} accessibilityRole="button"
-              style={[s.week, hojeAtiva && { backgroundColor: colors.accent }]}>
-              <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{dias}</Text>
-              <Text style={[s.weekName, hojeAtiva && { color: '#fff' }]}>{t.nome}</Text>
-            </Pressable>
+            <Entrada key={t.id} atraso={120 + cascata(i)}>
+              <Toque onPress={() => abrirTurma(t.id)} accessibilityRole="button"
+                style={[s.week, hojeAtiva && { backgroundColor: colors.accent }]}>
+                <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{dias}</Text>
+                <Text style={[s.weekName, hojeAtiva && { color: '#fff' }]}>{t.nome}</Text>
+              </Toque>
+            </Entrada>
           );
         })}
       </View>
@@ -74,11 +79,13 @@ export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSe
             <Text style={s.section}>Próximas atividades</Text>
             <Pressable onPress={verTarefas} accessibilityRole="button" style={s.ver}><Text style={s.verText}>Ver todas</Text></Pressable>
           </View>
-          {dados.tarefas.slice(0, 3).map((t) => (
-            <Card key={t.id}>
-              <Text style={s.avisoMeta}>{t.tipo} · {t.prazo} · {t.turma}</Text>
-              <Text style={s.avisoText}>{t.nome}</Text>
-            </Card>
+          {dados.tarefas.slice(0, 3).map((t, i) => (
+            <Entrada key={t.id} atraso={200 + cascata(i)}>
+              <Card>
+                <Text style={s.avisoMeta}>{t.tipo} · {t.prazo} · {t.turma}</Text>
+                <Text style={s.avisoText}>{t.nome}</Text>
+              </Card>
+            </Entrada>
           ))}
         </View>
       )}

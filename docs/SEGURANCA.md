@@ -29,7 +29,8 @@
 - nginx: IP real do cliente vindo da Cloudflare (o cliente não consegue forjar `X-Forwarded-For`), só GET/POST, corpo de 4 KB, timeouts curtos, HSTS. Sem limite de requisições por IP (ver acima).
 
 **App**
-- Token no cofre do aparelho (`SecureStore`, só com aparelho desbloqueado, sem backup). Senha nunca é guardada e o campo é limpo após o login.
+- Token no cofre do aparelho (`SecureStore`, só com aparelho desbloqueado, sem backup). O campo de senha é limpo após o login.
+- **"Salvar senha neste celular"** (desligado por padrão): se o aluno ligar, usuário e senha vão para o mesmo cofre (Android Keystore / Keychain, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, sem backup) e nunca saem do aparelho. Só é gravada depois de o SIGAA aceitar a senha; desligar a chave apaga na hora. Sair da conta não apaga (é para entrar de novo sem digitar). Risco aceito: quem desbloquear o celular pode entrar no app.
 - A URL da API só é aceita com `https://` (HTTP só em desenvolvimento). Timeout nas chamadas, mensagens de erro do servidor limitadas.
 - Links externos só abrem se forem `http(s)`. Arquivos baixados ficam no cache com prefixo próprio e são apagados no logout e após 1 h.
 - Cópia dos últimos dados (para o app abrir na hora) fica na pasta privada do app, é apagada no logout e ignorada se outro usuário entrar no aparelho.

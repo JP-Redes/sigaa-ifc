@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { Card, Chip, Row, Title } from '../components/ui';
+import { cascata, Entrada, Toque } from '../components/anim';
 import { PlanoPrograma } from '../components/PlanoPrograma';
 import { Visualizador } from '../components/Visualizador';
 import { abrir as abrirItem, baixar, compartilhar, Visual } from '../data/arquivos';
@@ -28,14 +29,16 @@ export function ListaTurmas({ turmas, semestre, ehAtual, semestreAtual, abrir, t
         </View>
       )}
       {!turmas.length && <Card><Text style={s.meta}>Nenhuma turma neste semestre.</Text></Card>}
-      {turmas.map((t) => (
-        <Pressable key={t.id} onPress={() => abrir(t.id)} accessibilityRole="button" style={s.item}>
-          <View style={[s.bar, { backgroundColor: t.cor }]} />
-          <View style={{ flex: 1, gap: 4, paddingVertical: 16 }}>
-            <Text style={s.name}>{t.nome}</Text>
-            <Text style={s.meta}>{[t.dias, t.local].filter(Boolean).join(' · ')}</Text>
-          </View>
-        </Pressable>
+      {turmas.map((t, i) => (
+        <Entrada key={t.id} atraso={cascata(i)}>
+          <Toque onPress={() => abrir(t.id)} accessibilityRole="button" style={s.item}>
+            <View style={[s.bar, { backgroundColor: t.cor }]} />
+            <View style={{ flex: 1, gap: 4, paddingVertical: 16 }}>
+              <Text style={s.name}>{t.nome}</Text>
+              <Text style={s.meta}>{[t.dias, t.local].filter(Boolean).join(' · ')}</Text>
+            </View>
+          </Toque>
+        </Entrada>
       ))}
     </View>
   );
@@ -98,7 +101,8 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
         </Card>
       )}
       {[...(det?.topicos ?? [])].reverse().map((tp, i) => (
-        <Card key={i}>
+        <Entrada key={i} atraso={cascata(i)}>
+        <Card>
           <Text style={s.meta}>{tp.inicio === tp.fim ? tp.inicio : `${tp.inicio} – ${tp.fim}`}</Text>
           <Text style={s.name}>{tp.titulo}</Text>
           {!!tp.descricao && <Text style={s.desc} selectable>{tp.descricao}</Text>}
@@ -111,19 +115,20 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
               </View>
               {(it.url || it.arquivo) && (
                 <View style={s.acoes}>
-                  <Pressable onPress={() => tocar(it, 'abrir')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Abrir ${it.titulo}`} style={[s.btn, s.btnPrim]}>
-                    <Text style={s.btnPrimT}>{baixando === it.titulo ? '...' : 'Abrir'}</Text>
-                  </Pressable>
+                  <Toque onPress={() => tocar(it, 'abrir')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Abrir ${it.titulo}`} style={[s.btn, s.btnPrim]} escala={0.93}>
+                    {baixando === it.titulo ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.btnPrimT}>Abrir</Text>}
+                  </Toque>
                   {!!it.arquivo && (
-                    <Pressable onPress={() => tocar(it, 'salvar')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Baixar ${it.titulo}`} style={s.btn}>
+                    <Toque onPress={() => tocar(it, 'salvar')} disabled={!!baixando} accessibilityRole="button" accessibilityLabel={`Baixar ${it.titulo}`} style={s.btn} escala={0.93}>
                       <Text style={s.btnT}>Baixar</Text>
-                    </Pressable>
+                    </Toque>
                   )}
                 </View>
               )}
             </View>
           ))}
         </Card>
+        </Entrada>
       ))}
       {tarefas.map((x) => (
         <Card key={x.id}>
