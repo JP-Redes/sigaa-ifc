@@ -1,131 +1,135 @@
 import { Pressable, Text, View } from 'react-native';
-import { Card, Stat } from '../components/ui';
-import { cascata, Entrada, Toque } from '../components/anim';
-import { DIAS_SEMANA, diasDaTurma, temAulaNoDia, turnoNoDia } from '../data/agendaLogica';
-import { Dados } from '../data/types';
-import { colors, fonts, themed } from '../theme';
+import { Chip, Grupo, Iniciais, Linha, Numero, PontoPrazo, Prazo, Rotulo, Secao } from '../components/ui';
+import { cascata, Entrada } from '../components/anim';
+import { temAulaNoDia, turnoNoDia } from '../data/agendaLogica';
+import { Dados, Turma } from '../data/types';
+import { colors, fonts, RAIO, themed } from '../theme';
 
-const QUANDO: Record<string, string> = { 'manhã': 'HOJE DE MANHÃ', tarde: 'HOJE À TARDE', noite: 'HOJE À NOITE' };
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const NOMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const TURNOS = ['manhã', 'tarde', 'noite'] as const;
+const NOME_TURNO: Record<string, string> = { 'manhã': 'Manhã', tarde: 'Tarde', noite: 'Noite' };
+/** Turno pela hora do aparelho: até 12h manhã, até 18h tarde, depois noite. */
+const turnoAgora = (d: Date) => (d.getHours() < 12 ? 0 : d.getHours() < 18 ? 1 : 2);
+/** "8,3912" -> "8,39" */
+export const media = (v: string) => { const n = Number(v.replace(',', '.')); return Number.isFinite(n) && v ? n.toFixed(2).replace('.', ',') : '—'; };
 
 type Props = { dados: Dados; abrirTurma: (id: string) => void; verTarefas: () => void; semestre: string; trocarSemestre: () => void };
 
 export default function Home({ dados, abrirTurma, verTarefas, semestre, trocarSemestre }: Props) {
   const hoje = new Date();
-  const dia = hoje.getDay();
-  // uma turma pode ter aula em mais de um dia ("Ter e Sáb noite"): vale qualquer um deles, dentro do período da turma
-  const turmaHoje = dados.turmas.find((t) => temAulaNoDia(t, hoje));
+  const primeiro = dados.aluno.nome.split(' ').slice(0, 2).map((p) => p[0] + p.slice(1).toLowerCase()).join(' ');
   const aviso = dados.turmas.find((t) => t.aviso);
-  const primeiro = dados.aluno.nome.split(' ').slice(0, 2).join(' ');
+
+  // aulas de hoje em ordem de turno; a do turno atual (ou a próxima) fica em destaque
+  const aulas = dados.turmas
+    .filter((t) => temAulaNoDia(t, hoje))
+    .map((t) => ({ t, turno: turnoNoDia(t.dias, hoje.getDay()) }))
+    .sort((a, b) => TURNOS.indexOf(a.turno as never) - TURNOS.indexOf(b.turno as never));
+  const agora = turnoAgora(hoje);
+  const destaque = aulas.findIndex((a) => TURNOS.indexOf(a.turno as never) >= agora || !a.turno);
+  /** A aula em destaque é do turno de agora (está acontecendo) ou de um turno mais tarde (é a próxima). */
+  const jaComecou = destaque >= 0 && TURNOS.indexOf(aulas[destaque].turno as never) === agora;
 
   return (
-    <View style={{ gap: 20 }}>
-      <View style={s.head}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.date}>{NOMES[hoje.getDay()]}, {hoje.getDate()} de {MESES[hoje.getMonth()]}</Text>
-          <Text style={s.hello}>Olá, {primeiro}</Text>
+    <View style={{ gap: 32 }}>
+      <View>
+        <Rotulo>{NOMES[hoje.getDay()]}, {hoje.getDate()} de {MESES[hoje.getMonth()]}</Rotulo>
+        <View style={s.cab}>
+          <Text style={s.ola} numberOfLines={2}>Olá, {primeiro}</Text>
+          <Iniciais nome={dados.aluno.nome} />
         </View>
-        <View style={s.avatar}><Text style={s.avatarText}>{primeiro.split(' ').map((p) => p[0]).join('')}</Text></View>
       </View>
 
-      {turmaHoje ? (
-        <Entrada atraso={60}>
-          <Toque onPress={() => abrirTurma(turmaHoje.id)} accessibilityRole="button" style={s.hero}>
-            <View style={s.heroTop}>
-              <Text style={s.heroKicker}>{QUANDO[turnoNoDia(turmaHoje.dias, dia)] ?? 'HOJE'}</Text>
-              <Text style={s.heroChip}>{turmaHoje.local}</Text>
-            </View>
-            <Text style={s.heroTitle}>{turmaHoje.nome}</Text>
-            <Text style={s.heroSub}>Código {turmaHoje.codigo}</Text>
-          </Toque>
-        </Entrada>
-      ) : (
-        <Card><Text style={s.none}>Sem aula hoje.</Text></Card>
-      )}
-
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Stat label="Média de conclusão" value={dados.aluno.mc.slice(0, 4)} />
-        <Toque onPress={trocarSemestre} accessibilityRole="button" accessibilityLabel={`Semestre ${semestre}. Toque para escolher outro semestre`} style={s.semestre}>
-          <Text style={s.semLabel}>Semestre</Text>
-          <View style={s.semLinha}>
-            <Text style={s.semValor}>{semestre}</Text>
-            <Text style={s.semSeta}>▾</Text>
-          </View>
-          <Text style={s.semDica}>{semestre === dados.aluno.semestre ? 'Ver anteriores' : 'Anterior · trocar'}</Text>
-        </Toque>
+      <View style={s.mediaLinha}>
+        <Numero rotulo="Média de conclusão" valor={media(dados.aluno.mc)} />
+        <Chip label={semestre} seta onPress={trocarSemestre} rotuloA11y={`Semestre ${semestre}. Toque para escolher outro semestre`} />
       </View>
 
-      <View style={{ gap: 10 }}>
-        <Text style={s.section}>Sua semana</Text>
-        {dados.turmas.map((t, i) => {
-          const hojeAtiva = temAulaNoDia(t, hoje);
-          const dias = diasDaTurma(t.dias).map((d) => DIAS_SEMANA[d]).join('/') || t.diaSemana;
-          return (
-            <Entrada key={t.id} atraso={120 + cascata(i)}>
-              <Toque onPress={() => abrirTurma(t.id)} accessibilityRole="button"
-                style={[s.week, hojeAtiva && { backgroundColor: colors.accent }]}>
-                <Text style={[s.weekDay, hojeAtiva && { color: '#D5F0DE' }]}>{dias}</Text>
-                <Text style={[s.weekName, hojeAtiva && { color: '#fff' }]}>{t.nome}</Text>
-              </Toque>
-            </Entrada>
-          );
-        })}
-      </View>
-
-      {dados.tarefas.length > 0 && (
-        <View style={{ gap: 10 }}>
-          <View style={s.rowHead}>
-            <Text style={s.section}>Próximas atividades</Text>
-            <Pressable onPress={verTarefas} accessibilityRole="button" style={s.ver}><Text style={s.verText}>Ver todas</Text></Pressable>
-          </View>
-          {dados.tarefas.slice(0, 3).map((t, i) => (
-            <Entrada key={t.id} atraso={200 + cascata(i)}>
-              <Card>
-                <Text style={s.avisoMeta}>{t.tipo} · {t.prazo} · {t.turma}</Text>
-                <Text style={s.avisoText}>{t.nome}</Text>
-              </Card>
+      <Secao titulo="Hoje" direita={aulas.length ? `${aulas.length} ${aulas.length === 1 ? 'aula' : 'aulas'}` : undefined}>
+        <View style={s.linhaTempo}>
+          <View style={s.trilho} />
+          {aulas.map(({ t, turno }, i) => (
+            <Entrada key={t.id} atraso={60 + cascata(i)}>
+              <ItemHoje turma={t} turno={turno} agora={i === destaque} jaComecou={jaComecou} passou={destaque >= 0 ? i < destaque : true} onPress={() => abrirTurma(t.id)} />
             </Entrada>
           ))}
+          <View style={s.item}>
+            <View style={s.ponto} />
+            <Rotulo>{aulas.length ? (destaque < 0 ? 'Aulas de hoje encerradas.' : 'Sem mais aulas hoje.') : 'Sem aula hoje.'}</Rotulo>
+          </View>
         </View>
+      </Secao>
+
+      {dados.tarefas.length > 0 && (
+        <Secao titulo="Próximas atividades" direita="Ver todas" onDireita={verTarefas}>
+          <Grupo>
+            {dados.tarefas.slice(0, 3).map((t) => (
+              <Linha key={t.id} onPress={() => abrirTurma(t.turmaId)} rotuloA11y={`${t.nome}, ${t.turma}, prazo ${t.prazo}`}>
+                <PontoPrazo />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={s.nome} numberOfLines={2}>{t.nome}</Text>
+                  <Rotulo numberOfLines={1}>{t.turma}</Rotulo>
+                </View>
+                <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                  <Prazo>{t.prazo}</Prazo>
+                  <Rotulo>{t.tipo}</Rotulo>
+                </View>
+              </Linha>
+            ))}
+          </Grupo>
+        </Secao>
       )}
 
       {aviso?.aviso && (
-        <Card>
-          <Text style={s.avisoMeta}>Último aviso · {aviso.nome} · {aviso.aviso.data}</Text>
-          <Text style={s.avisoText}>{aviso.aviso.texto}</Text>
-        </Card>
+        <Secao titulo="Último aviso">
+          <Pressable onPress={() => abrirTurma(aviso.id)} accessibilityRole="button" style={({ pressed }) => [s.aviso, pressed && { backgroundColor: colors.surfaceStrong }]}>
+            <View style={s.avisoCab}>
+              <Iniciais nome={aviso.nome} tamanho={36} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.nome} numberOfLines={1}>{aviso.nome}</Text>
+                <Rotulo>{aviso.aviso.data}</Rotulo>
+              </View>
+            </View>
+            <Text style={s.avisoT}>{aviso.aviso.texto}</Text>
+          </Pressable>
+        </Secao>
       )}
     </View>
   );
 }
 
+function ItemHoje({ turma, turno, agora, jaComecou, passou, onPress }: { turma: Turma; turno: string; agora: boolean; jaComecou: boolean; passou: boolean; onPress: () => void }) {
+  const meta = [turma.local, !NOME_TURNO[turno] && turma.dias].filter(Boolean).join(' · ');
+  return (
+    <View style={s.item}>
+      <View style={[s.ponto, agora && s.pontoAgora]} />
+      <Text style={[s.turno, agora && { color: colors.primaryInk }]}>{NOME_TURNO[turno] ?? 'Hoje'}</Text>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${turma.nome}${agora ? ', a próxima aula' : ''}`}
+        style={({ pressed }) => [agora ? s.cartaoAgora : s.cartao, pressed && { backgroundColor: colors.surfaceStrong }]}>
+        <Text style={[s.nome, agora && { color: colors.primaryInk }, passou && !agora && { color: colors.muted }]}>{turma.nome}</Text>
+        {!!meta && <Rotulo>{meta}</Rotulo>}
+        {agora && <Text style={s.agoraT}>{jaComecou ? 'Agora' : 'A seguir'}</Text>}
+      </Pressable>
+    </View>
+  );
+}
+
 const s = themed(() => ({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  semestre: { flex: 1, backgroundColor: colors.card, borderRadius: 20, padding: 16, gap: 2, borderWidth: 1, borderColor: colors.line },
-  semLabel: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
-  semLinha: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  semValor: { fontFamily: fonts.display, fontSize: 26, color: colors.ink },
-  semSeta: { fontFamily: fonts.bold, fontSize: 18, color: colors.accent },
-  semDica: { fontFamily: fonts.semi, fontSize: 12, color: colors.accent },
-  date: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
-  hello: { fontFamily: fonts.display, fontSize: 26, color: colors.ink, marginTop: 2 },
-  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: fonts.bold, color: '#fff' },
-  hero: { backgroundColor: colors.deep, borderRadius: 24, padding: 20, gap: 12 },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroKicker: { fontFamily: fonts.semi, fontSize: 12, letterSpacing: 1, color: colors.onDeepMuted },
-  heroChip: { fontFamily: fonts.body, fontSize: 12, color: '#fff', backgroundColor: '#1F4D32', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' },
-  heroTitle: { fontFamily: fonts.display, fontSize: 24, color: '#fff', lineHeight: 28 },
-  heroSub: { fontFamily: fonts.body, fontSize: 13, color: colors.onDeepMuted },
-  none: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
-  section: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
-  week: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.card, borderRadius: 18, paddingHorizontal: 14, minHeight: 56 },
-  weekDay: { minWidth: 44, fontFamily: fonts.bold, fontSize: 13, color: colors.accent },
-  weekName: { flex: 1, fontFamily: fonts.semi, fontSize: 14, color: colors.ink, paddingVertical: 12 },
-  rowHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  ver: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  verText: { fontFamily: fonts.semi, fontSize: 14, color: colors.accent },
-  avisoMeta: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
-  avisoText: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
+  cab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
+  ola: { flex: 1, fontFamily: fonts.bold, fontSize: 28, letterSpacing: -0.3, color: colors.ink },
+  mediaLinha: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
+  linhaTempo: { paddingLeft: 24, gap: 18 },
+  trilho: { position: 'absolute', left: 5, top: 8, bottom: 8, width: 1, backgroundColor: colors.line },
+  item: { gap: 4 },
+  ponto: { position: 'absolute', left: -24, top: 4, width: 11, height: 11, borderRadius: 6, borderWidth: 1, borderColor: colors.muted, backgroundColor: colors.bg },
+  pontoAgora: { backgroundColor: colors.primary, borderColor: colors.primary },
+  turno: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted },
+  cartao: { gap: 2, paddingVertical: 2, borderRadius: RAIO },
+  cartaoAgora: { gap: 2, backgroundColor: colors.surface, borderRadius: RAIO, paddingHorizontal: 16, paddingVertical: 12, marginTop: 2 },
+  agoraT: { fontFamily: fonts.medium, fontSize: 13, color: colors.primaryInk, marginTop: 6 },
+  nome: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
+  aviso: { backgroundColor: colors.surface, borderRadius: RAIO, padding: 16, gap: 12 },
+  avisoCab: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avisoT: { fontFamily: fonts.body, fontSize: 15, lineHeight: 23, color: colors.ink },
 }));
