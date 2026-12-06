@@ -127,6 +127,21 @@ jobs:
       - name: Apagar a chave do runner
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
+      - name: versao.json (o app consulta para avisar que há versão nova)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          # Notas: linhas "- ..." da mensagem da tag anotada (git tag -a v0.7.0 -m "- Novo visual" ...), até 4.
+          git fetch --depth=1 origin "+refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME" 2>/dev/null || true
+          NOTAS=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed -n 's/^[[:space:]]*-[[:space:]]*//p' | head -4)
+          NOTAS="$NOTAS" node -e '
+            const tag = process.env.GITHUB_REF_NAME, repo = process.env.REPO;
+            const notas = (process.env.NOTAS || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+            const apk = `https://github.com/${repo}/releases/download/${tag}/sigaa-ifc-${tag.replace(/\//g, "-")}.apk`;
+            require("fs").writeFileSync("../out/versao.json", JSON.stringify({ versao: tag.replace(/^v/, ""), apk, notas }, null, 2) + String.fromCharCode(10));
+          '
+          cat ../out/versao.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sigaa-ifc-apk
@@ -135,5 +150,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: out/*.apk
+          files: |
+            out/*.apk
+            out/versao.json
           generate_release_notes: true
