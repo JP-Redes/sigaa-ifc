@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
-import { Sessoes, Tentativas, usuarioPermitido, validarCredenciais } from './seguranca.js';
+import { ErroHttp, Limites, Sessoes, Tentativas, Vagas, usuarioPermitido, validarCredenciais } from './seguranca.js';
 
 test('credenciais: só strings no formato esperado', () => {
   assert.deepEqual(validarCredenciais({ usuario: ' joao.pedro ', senha: 'abc' }), { usuario: 'joao.pedro', senha: 'abc' });
@@ -70,6 +70,11 @@ const PAGINAS_AVA: Record<string, string> = {
   'Plano de Ensino': '<table><tr><th>Metodologia</th><td>Aulas práticas</td></tr></table>',
 };
 const pedidos = { abrirTurma: 0, ava: 0, abrirAntiga: 0 };
+/** Senhas que chegaram ao SIGAA falso, por usuário. */
+const senhasRecebidas = new Map<string, number>();
+const ARQUIVO = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(5000, 65)]);
+const MATERIAIS = ['ARQLENTO01', 'ARQRAPIDO1']
+  .map((id) => `<div class="item"><a href="#" onclick="jsfcljs(document.getElementById('formAva'),{'formAva:listaMateriais:0:idMaterial':'x','id':'${id}'},'');">${id}.pdf</a></div>`).join('');
 const TURMAS_ANTERIORES = `<html><body><form id="j_id_jsp_9_2" action="/sigaa/portais/discente/turmas.jsf"><input type="hidden" name="javax.faces.ViewState" value="j_id3"></form>
 <table class="listagem"><tr><th>Disciplina</th><th>Turma</th><th>CH Total</th><th>Horário</th><th></th></tr>
 <tr><td class="periodo" colspan="6">2026.2</td></tr>
@@ -91,7 +96,7 @@ before(async () => {
           if (new URLSearchParams(corpo).get('abrir') === 'redes') {
             pedidos.abrirTurma++;
             res.setHeader('content-type', 'text/html; charset=utf-8');
-            res.end(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}<div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3></div></body></html>`);
+            res.end(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}<div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3>${MATERIAIS}</div></body></html>`);
             return;
           }
           const acao = new URLSearchParams(corpo).get('jscook_action') ?? '';
@@ -115,6 +120,14 @@ before(async () => {
         return;
       }
       if (req.url?.startsWith('/sigaa/ava/index.jsf')) {
+        const arq = new URLSearchParams(corpo).get('id');
+        if (arq?.startsWith('ARQ')) { // material: PDF; o "lento" chega em duas partes, com uma pausa no meio
+          res.setHeader('content-type', 'application/pdf');
+          res.setHeader('content-length', String(ARQUIVO.length));
+          res.write(ARQUIVO.subarray(0, 100));
+          setTimeout(() => res.end(ARQUIVO.subarray(100)), arq === 'ARQLENTO01' ? 800 : 0);
+          return;
+        }
         pedidos.ava++;
         res.setHeader('content-type', 'text/html; charset=iso-8859-1');
         const pagina = PAGINAS_AVA[new URLSearchParams(corpo).get('menu') ?? ''] ?? '';
@@ -123,7 +136,11 @@ before(async () => {
       }
       res.setHeader('content-type', 'text/html; charset=utf-8');
       if (req.url?.startsWith('/sigaa/logar.do')) {
-        res.end(new URLSearchParams(corpo).get('user.senha') === 'certa' ? '<a>Sair</a> portais' : 'Usuário e/ou senha inválidos');
+        const q = new URLSearchParams(corpo);
+        const u = q.get('user.login') ?? '';
+        senhasRecebidas.set(u, (senhasRecebidas.get(u) ?? 0) + 1);
+        const responder = () => res.end(q.get('user.senha') === 'certa' ? '<a>Sair</a> portais' : 'Usuário e/ou senha inválidos');
+        if (u.startsWith('lento')) setTimeout(responder, 1500); else responder();
       } else res.end('ok');
     });
   });
@@ -339,4 +356,124 @@ test('API: /semestres lista o semestre atual e os anteriores; turma antiga abre 
     assert.equal((await app.inject({ method: 'GET', url, headers: h })).statusCode, 400, url);
   assert.equal((await app.inject({ method: 'GET', url: '/detalhes?semestre=2019.1', headers: h })).statusCode, 404);
   assert.equal((await app.inject({ method: 'GET', url: '/semestres' })).statusCode, 401);
+});
+
+// ---- Correções da auditoria: vagas justas, login, downloads, sessões encerradas ----
+
+test('sessões: aoRemover é chamado no logout, na expulsão por um novo login e na expiração', async () => {
+  const saiu: number[] = [];
+  const s = new Sessoes<number>({ max: 10, porUsuario: 2, ociosoMs: 60_000, absolutoMs: 20, aoRemover: (v) => saiu.push(v) });
+  const a = s.criar('a', 1); s.criar('a', 2); s.criar('a', 3); // o 1 é expulso
+  assert.deepEqual(saiu, [1]);
+  s.remover(a); // já tinha saído: não chama de novo
+  assert.deepEqual(saiu, [1]);
+  const b = s.criar('b', 4);
+  s.remover(b);
+  assert.deepEqual(saiu, [1, 4]);
+  await new Promise((r) => setTimeout(r, 30));
+  s.varrer();
+  assert.deepEqual(saiu.sort(), [1, 2, 3, 4]);
+});
+
+test('limites: contados por usuário (entrar de novo não zera) e com memória limpa', () => {
+  const l = new Limites();
+  for (let i = 0; i < 3; i++) l.usar('u1', 'det', 3, 60_000);
+  assert.throws(() => l.usar('u1', 'det', 3, 60_000), (e) => e instanceof ErroHttp && e.status === 429);
+  l.usar('u2', 'det', 3, 60_000); // outro usuário não é afetado
+  l.usar('u1', 'foto', 3, 60_000); // outra rota também não
+});
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('vagas: uma chave não segura todas, quem chega espera na fila e é atendido em ordem', async () => {
+  const v = new Vagas({ max: 2, porChave: 1, filaMax: 10, filaPorChave: 2, esperaMs: 1000, mensagem: 'ocupado' });
+  const a1 = await v.entrar('A');
+  let a2Ok = false;
+  const a2 = v.entrar('A').then((f) => { a2Ok = true; return f; }); // A já tem a vaga dele: espera
+  const b1 = await v.entrar('B'); // B entra na hora, mesmo com A na fila
+  await esperar(10);
+  assert.equal(a2Ok, false);
+  assert.equal(v.emUso, 2);
+  a1();
+  const sairA2 = await a2;
+  assert.equal(a2Ok, true);
+  sairA2(); b1();
+  assert.equal(v.emUso, 0);
+});
+
+test('vagas: fila com prazo, com limite por chave, e cancelável', async () => {
+  const v = new Vagas({ max: 1, porChave: 1, filaMax: 3, filaPorChave: 1, esperaMs: 50, mensagem: 'ocupado' });
+  const sair = await v.entrar('A');
+  await assert.rejects(v.entrar('B'), (e) => e instanceof ErroHttp && e.status === 503, 'esperou demais');
+  const b = v.entrar('B');
+  await assert.rejects(v.entrar('B'), /ocupado/, 'B já tem um pedido na fila');
+  const ctl = new AbortController();
+  const c = v.entrar('C', ctl.signal);
+  ctl.abort();
+  await assert.rejects(c, (e) => e instanceof ErroHttp && e.status === 499);
+  assert.equal(v.esperando, 1);
+  sair();
+  (await b)();
+  assert.equal(v.emUso, 0);
+  assert.equal(v.esperando, 0);
+});
+
+test('API: tentativas de senha em paralelo para o mesmo usuário não furam o limite de 5', async () => {
+  const u = 'paralelo.ataque';
+  for (let rodada = 0; rodada < 4; rodada++) {
+    const r = await Promise.all(Array.from({ length: 10 }, (_, i) => login(u, 'errada', `11.0.${rodada}.${i}`)));
+    assert.ok(r.filter((x) => x.statusCode === 401).length <= 1 || rodada === 0, `rodada ${rodada}`);
+    for (const x of r) assert.ok([401, 429].includes(x.statusCode), String(x.statusCode));
+  }
+  for (let i = 0; i < 10; i++) await login(u, 'errada', `11.1.0.${i}`);
+  assert.ok((senhasRecebidas.get(u) ?? 0) <= 5, `${senhasRecebidas.get(u)} senhas chegaram ao SIGAA`);
+  assert.equal((await login(u, 'certa', '11.2.0.1')).statusCode, 429, 'continua bloqueado');
+});
+
+test('API: um IP enchendo os logins (SIGAA lento) não tira a vaga de outro IP', async () => {
+  const lentos = Promise.all(Array.from({ length: 25 }, (_, i) => login(`lento${i}`, 'certa', '12.0.0.1')));
+  await esperar(100);
+  const t = performance.now();
+  const r = await login('aluno.de.outra.rede', 'certa', '12.0.0.2');
+  assert.equal(r.statusCode, 200);
+  assert.ok(performance.now() - t < 1000, 'entrou sem esperar os logins lentos');
+  // os do IP "atacante" também entram, só que em levas (10 por vez), sem 503
+  assert.deepEqual((await lentos).map((x) => x.statusCode), Array(25).fill(200));
+});
+
+test('API: /arquivo repassa o material e um aluno baixando não trava o download de outro', async () => {
+  const tokenA1 = (await login('baixa.muito', 'certa', '13.0.0.1')).json().token;
+  const tokenA2 = (await login('baixa.muito', 'certa', '13.0.0.1')).json().token;
+  const tokenB = (await login('baixa.pouco', 'certa', '13.0.0.2')).json().token;
+  const url = (id: string) => `/arquivo?id=${id}&turma=redes-de-computadores`;
+  const get = (tok: string, id: string) => app.inject({ method: 'GET', url: url(id), headers: { authorization: `Bearer ${tok}` } });
+  const a1 = get(tokenA1, 'ARQLENTO01');
+  const a2 = get(tokenA2, 'ARQLENTO01'); // mesma pessoa: espera a primeira (1 vaga por usuário)
+  await esperar(50);
+  const t = performance.now();
+  const b = await get(tokenB, 'ARQRAPIDO1');
+  assert.equal(b.statusCode, 200);
+  assert.ok(performance.now() - t < 700, `B esperou ${(performance.now() - t).toFixed(0)} ms`);
+  assert.deepEqual(b.rawPayload, ARQUIVO);
+  assert.equal(b.headers['content-type'], 'application/pdf');
+  assert.match(String(b.headers['content-disposition']), /^attachment/);
+  for (const r of await Promise.all([a1, a2])) { assert.equal(r.statusCode, 200); assert.deepEqual(r.rawPayload, ARQUIVO); }
+});
+
+test('API: logout cancela o que a sessão ainda tinha na fila', async () => {
+  const { token } = (await login('sai.no.meio', 'certa', '14.0.0.1')).json();
+  const h = { authorization: `Bearer ${token}` };
+  await app.inject({ method: 'GET', url: '/me', headers: h });
+  const arq = { method: 'GET' as const, url: '/arquivo?id=ARQLENTO01&turma=redes-de-computadores', headers: h };
+  const baixando = app.inject(arq).catch(() => undefined); // ocupa a vaga de download do usuário
+  await esperar(50);
+  const esperandoVaga = app.inject(arq); // fica na fila da sessão, esperando a vaga
+  const naFila = app.inject({ method: 'GET', url: '/perfil', headers: h }); // atrás dele
+  await esperar(30);
+  const t = performance.now();
+  assert.equal((await app.inject({ method: 'POST', url: '/logout', headers: h })).statusCode, 200);
+  assert.equal((await esperandoVaga).statusCode, 499, 'quem esperava vaga desiste na hora');
+  assert.equal((await naFila).statusCode, 401, 'o pedido que estava na fila não roda depois do logout');
+  assert.ok(performance.now() - t < 500, 'sem esperar o download terminar');
+  await baixando; // o download em andamento é interrompido
 });

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as cheerio from 'cheerio';
 import { mascarar, parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 
 test('mascarar: só os 2 últimos dígitos aparecem', () => {
@@ -54,8 +55,40 @@ test('sanitizar relatório: sem scripts, imagens, links, formulários nem url() 
   const out = sanitizarRelatorio(`<html><head><link rel="stylesheet" href="http://x/a.css"><style>@import url(http://x/b.css); p{color:red;background:url(http://x/c.png)}</style><script>roubar()</script></head>
   <body onload="x()"><div id="conteudo"><p onclick="y()">Olá <a href="javascript:z()">link</a></p><img src="/a.png"><form action="/x"><input name="a"></form><iframe src="http://x"></iframe></div><div>fora</div></body></html>`);
   assert.match(out, /Olá/);
-  assert.match(out, /color:red/);
+  assert.doesNotMatch(out, /color:red/, 'a folha de estilo do SIGAA é descartada (fica só a nossa)');
   assert.doesNotMatch(out, /roubar|onload|onclick|javascript:|<img|<form|<input|<iframe|<link|@import|http:\/\/x|fora/i);
+  assert.match(out, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">/);
+});
+
+/** Conta as tags de verdade no resultado, relendo com o mesmo parser (não regex no texto). */
+const tagsNoResultado = (out: string) => {
+  const $ = cheerio.load(out);
+  return {
+    perigosas: $('img, script, iframe, svg, math, object, embed, link').length,
+    comOn: $('*').toArray().filter((e) => Object.keys((e as unknown as { attribs?: Record<string, string> }).attribs ?? {}).some((a) => /^on/i.test(a))).length,
+    estilos: $('style').length,
+  };
+};
+
+test('sanitizar relatório: texto de <style> não consegue fechar a tag e injetar HTML', () => {
+  const payloads = [
+    '<style></sty</stylele><img src=x onerror=alert(1)></style>', // a remoção em uma passada remontava "</style>"
+    '<style>\\3c\\3c/style/style><img src=x onerror=alert(1)></style>', // o mesmo com escape de CSS (\3c é "<")
+    '<math><style>&lt;/sty&lt;/stylele&gt;&lt;img src=x onerror=alert(1)&gt;</style></math>', // <style> do MathML decodifica entidades
+    '<svg><style>&lt;/style&gt;&lt;img src=x onerror=alert(1)&gt;</style></svg>',
+  ];
+  for (const p of payloads) {
+    const out = sanitizarRelatorio(`<html><head>${p}</head><body><div id="conteudo">${p}<p>ok</p></div></body></html>`);
+    assert.match(out, /ok/, p);
+    assert.doesNotMatch(out, /onerror|alert\(/i, p);
+    assert.deepEqual(tagsNoResultado(out), { perigosas: 0, comOn: 0, estilos: 1 }, p);
+  }
+});
+
+test('sanitizar relatório: image-set() e src() em style="" também não buscam nada', () => {
+  const out = sanitizarRelatorio(`<html><body><div id="conteudo"><p style="background-image:image-set('http://x/a.png' 1x);color:navy">A</p><p style="background:-webkit-image-set(&quot;http://x/b.png&quot; 1x)">B</p><p style="background:src('http://x/c.png')">C</p></div></body></html>`);
+  assert.match(out, /color:navy/);
+  assert.doesNotMatch(out, /image-set|src\(/i);
 });
 
 test('sanitizar relatório: atributos que carregam recursos externos também saem', () => {

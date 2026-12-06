@@ -1,6 +1,10 @@
 # Exemplo de conf para o nginx em Docker. Ajuste as linhas ssl_* para o seu certificado
 # (certificados do seu domínio, options-ssl-nginx.conf e ssl-dhparams.pem) e acrescente o resto.
 
+# Arquivos de conf.d/ entram no bloco http {}: a zona do limit_conn fica aqui. Com o cloudflare-realip.inc
+# incluído no server, $binary_remote_addr já é o IP real do aluno (não o da Cloudflare).
+limit_conn_zone $binary_remote_addr zone=por_ip:10m;
+
 server {
     listen 80;
     server_name api.exemplo.com;
@@ -19,6 +23,11 @@ server {
     # ---------------------------------------------------------------------
 
     server_tokens off;
+
+    # Teto FOLGADO de requisições simultâneas por IP real do cliente (zona definida no topo do arquivo). O Wi-Fi do
+    # campus é um IP só para a turma inteira, então não aperte: o controle fino é por usuário, dentro da API.
+    limit_conn por_ip 100;
+    limit_conn_status 429;
 
     # IP real do cliente: só aceita o cabeçalho CF-Connecting-IP quando a conexão vem de um IP da Cloudflare.
     # Arquivo gerado por deploy/atualizar-cloudflare-ips.sh

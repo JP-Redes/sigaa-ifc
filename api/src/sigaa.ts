@@ -12,23 +12,59 @@ if (process.env.NODE_ENV === 'production' && !BASE.startsWith('https://')) throw
 
 const MAX_HTML = 5 * 1024 * 1024;
 const TURMAS_ANTERIORES = '/sigaa/portais/discente/turmas.jsf';
+/** Cada ida ao SIGAA desiste depois disto. */
+const TEMPO_REQ = 20_000;
+/** Download de material: o arquivo é repassado ao app enquanto chega, então o celular lento também precisa caber aqui. */
+export const TEMPO_DOWNLOAD = 5 * 60_000;
+/** O login inteiro (tela de login + envio da senha + redirecionamentos) desiste depois disto: segura a vaga de login por menos tempo. */
+export const PRAZO_LOGIN = 12_000;
+
+/** Tempo esgotado e cancelamento viram erros conhecidos (com mensagem para o app), não "Erro interno". */
+function traduzirAborto(e: unknown): unknown {
+  const nome = (e as Error)?.name;
+  if (nome === 'TimeoutError') return new SigaaError('O SIGAA demorou demais para responder. Tente de novo.', 504);
+  if (nome === 'AbortError') return new SigaaError('Requisição cancelada', 499);
+  return e;
+}
+
 /** Lê o corpo com limite de tamanho: uma resposta gigante (ou maliciosa) não esgota a memória. */
 export async function lerLimitado(res: Response, max: number): Promise<Buffer> {
   if (Number(res.headers.get('content-length') ?? 0) > max) { await res.body?.cancel().catch(() => {}); throw new SigaaError('Resposta grande demais', 502); }
   if (!res.body) return Buffer.alloc(0);
   const partes: Buffer[] = [];
   let total = 0;
-  for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) {
-    total += c.length;
-    if (total > max) throw new SigaaError('Resposta grande demais', 502);
-    partes.push(Buffer.from(c));
-  }
+  try {
+    for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) {
+      total += c.length;
+      if (total > max) throw new SigaaError('Resposta grande demais', 502);
+      partes.push(Buffer.from(c));
+    }
+  } catch (e) { throw traduzirAborto(e); }
   return Buffer.concat(partes);
 }
 export const texto = async (res: Response) => decodificar(await lerLimitado(res, MAX_HTML));
 
 export class SigaaClient {
   private jar = new Map<string, string>();
+  /** Abortado quando a sessão acaba (logout, expulsa por outro login, expirada): tudo o que ela estava fazendo para. */
+  private fim = new AbortController();
+  /**
+   * Sinal da operação em andamento (o app desconectou, prazo do login). As operações de uma sessão rodam uma de
+   * cada vez (fila da sessão), então um campo só basta; use `comSinal`.
+   */
+  private sinalDaVez?: AbortSignal;
+
+  encerrar() { this.fim.abort(); }
+  get encerrado() { return this.fim.signal.aborted; }
+  /** Aborta quando a sessão acaba. */
+  get sinalFim() { return this.fim.signal; }
+
+  /** Roda `fn` cancelando as idas ao SIGAA se `sinal` abortar. */
+  async comSinal<T>(sinal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+    const antes = this.sinalDaVez;
+    this.sinalDaVez = sinal;
+    try { return await fn(); } finally { this.sinalDaVez = antes; }
+  }
 
   private guarda(res: Response) {
     for (const c of res.headers.getSetCookie()) {
@@ -38,32 +74,45 @@ export class SigaaClient {
     }
   }
 
-  private async req(path: string, init: RequestInit = {}, depth = 0): Promise<Response> {
+  private async req(path: string, init: RequestInit = {}, depth = 0, tempoMs = TEMPO_REQ): Promise<Response> {
     const url = path.startsWith('http') ? path : BASE + path;
     // Só fala com o host configurado: nunca envia cookies/credenciais para outro lugar.
     if (new URL(url).origin !== new URL(BASE).origin) throw new SigaaError('Redirecionamento para host inesperado');
     const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
-    const res = await fetch(url, {
-      ...init, redirect: 'manual', signal: AbortSignal.timeout(20_000),
-      headers: { 'user-agent': UA, ...(cookie ? { cookie } : {}), ...(init.headers as Record<string, string>) },
-    });
+    const sinais = [AbortSignal.timeout(tempoMs), this.fim.signal, ...(this.sinalDaVez ? [this.sinalDaVez] : [])];
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        ...init, redirect: 'manual', signal: AbortSignal.any(sinais),
+        headers: { 'user-agent': UA, ...(cookie ? { cookie } : {}), ...(init.headers as Record<string, string>) },
+      });
+    } catch (e) { throw traduzirAborto(e); }
     this.guarda(res);
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc && depth < 6) {
-      return this.req(new URL(loc, url).toString(), {}, depth + 1);
+      await res.body?.cancel().catch(() => {}); // o corpo do redirecionamento não interessa: libera a conexão
+      return this.req(new URL(loc, url).toString(), {}, depth + 1, tempoMs);
     }
     return res;
   }
 
-  async login(usuario: string, senha: string) {
-    await this.req('/sigaa/verTelaLogin.do');
-    const body = new URLSearchParams({ 'user.login': usuario, 'user.senha': senha, entrar: 'Entrar' });
-    const res = await this.req('/sigaa/logar.do?dispatch=logOn', {
-      method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  /**
+   * Login no SIGAA com prazo total de PRAZO_LOGIN (todas as idas somadas) e cancelado se `sinal` abortar
+   * (o app desistiu). Assim cada tentativa segura a vaga de login por pouco tempo.
+   */
+  async login(usuario: string, senha: string, sinal?: AbortSignal) {
+    const prazo = AbortSignal.any([AbortSignal.timeout(PRAZO_LOGIN), ...(sinal ? [sinal] : [])]);
+    await this.comSinal(prazo, async () => {
+      const tela = await this.req('/sigaa/verTelaLogin.do');
+      await tela.body?.cancel().catch(() => {});
+      const body = new URLSearchParams({ 'user.login': usuario, 'user.senha': senha, entrar: 'Entrar' });
+      const res = await this.req('/sigaa/logar.do?dispatch=logOn', {
+        method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      });
+      const html = await texto(res);
+      if (/inv[aá]lid/i.test(html) && /senha/i.test(html)) throw new SigaaError('Usuário ou senha inválidos', 401);
+      if (!/sair|portais/i.test(html)) throw new SigaaError('Não foi possível confirmar o login no SIGAA');
     });
-    const html = await texto(res);
-    if (/inv[aá]lid/i.test(html) && /senha/i.test(html)) throw new SigaaError('Usuário ou senha inválidos', 401);
-    if (!/sair|portais/i.test(html)) throw new SigaaError('Não foi possível confirmar o login no SIGAA');
   }
 
   async portalDiscente(): Promise<string> {
@@ -113,7 +162,7 @@ export class SigaaClient {
     return texto(await this.submeterJsfRaw(html, onclick, base));
   }
 
-  private async submeterJsfRaw(html: string, onclick: string, base: string): Promise<Response> {
+  private async submeterJsfRaw(html: string, onclick: string, base: string, tempoMs = TEMPO_REQ): Promise<Response> {
     const m = onclick.match(/jsfcljs\(document\.getElementById\('([^']+)'\),\{([^}]*)\}/);
     if (!m) throw new SigaaError('Link do SIGAA em formato inesperado');
     const $ = cheerio.load(html);
@@ -123,7 +172,7 @@ export class SigaaClient {
     form.find('input[type="hidden"]').each((_, e) => { body.set($(e).attr('name') ?? '', $(e).attr('value') ?? ''); });
     for (const [, k, v] of m[2].matchAll(/'([^']+)':'([^']*)'/g)) body.set(k, v);
     const alvo = new URL(form.attr('action') ?? base, BASE + base);
-    return this.req(alvo.toString(), { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    return this.req(alvo.toString(), { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } }, 0, tempoMs);
   }
 
   /**
@@ -155,8 +204,8 @@ export class SigaaClient {
     const a = $('a').filter((_, e) => ($(e).attr('onclick') ?? '').includes(`'id':'${id}'`)).first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError('Arquivo não encontrado na turma', 404);
-    const res = await this.submeterJsfRaw(avaHtml, onclick, '/sigaa/ava/index.jsf');
-    if (!res.ok) throw new SigaaError('Arquivo indisponível no SIGAA', 404);
+    const res = await this.submeterJsfRaw(avaHtml, onclick, '/sigaa/ava/index.jsf', TEMPO_DOWNLOAD);
+    if (!res.ok) { await res.body?.cancel().catch(() => {}); throw new SigaaError('Arquivo indisponível no SIGAA', 404); }
     return res;
   }
 

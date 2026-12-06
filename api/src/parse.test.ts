@@ -221,3 +221,26 @@ test('turmas anteriores: agrupa por semestre, monta ids estáveis, guarda o link
   assert.match(l[1].onclick ?? '', /'frontEndIdTurma':'B2'/);
   assert.equal(l[2].turma.cor !== l[1].turma.cor, true);
 });
+
+test('conteúdo da turma: página enorme (milhares de tópicos e links) é lida em tempo linear e com limite', () => {
+  const pagina = (n: number) => `<html><body><div>${'<p>t (01/01/2026)</p><a href="#">x.pdf</a>'.repeat(n)}</div></body></html>`;
+  const tempo = (n: number) => { const t = performance.now(); const r = parseConteudoTurma(pagina(n)); return { ms: performance.now() - t, r }; };
+  tempo(500); // aquece
+  const a = tempo(4000), b = tempo(16000);
+  // 4x mais conteúdo: linear ~4x; o código antigo (tópicos × links) levava ~16x
+  assert.ok(b.ms < a.ms * 9 + 50, `4000: ${a.ms.toFixed(0)} ms, 16000: ${b.ms.toFixed(0)} ms`);
+  assert.ok(b.ms < 5000, `16000 tópicos em ${b.ms.toFixed(0)} ms`);
+  assert.equal(b.r.length, 500, 'no máximo 500 tópicos');
+  assert.ok(b.r.every((t) => t.itens.length <= 1));
+  // elementos muito aninhados também
+  const fundo = `<html><body>${'<div>'.repeat(3000)}<h3>1. A (01/01/2026)</h3><a href="#">a.pdf</a>${'</div>'.repeat(3000)}</body></html>`;
+  const t = performance.now();
+  assert.deepEqual(parseConteudoTurma(fundo).map((x) => [x.titulo, x.itens.length]), [['A', 1]]);
+  assert.ok(performance.now() - t < 3000);
+});
+
+test('novidades: "Atividades" repetido sem "Avaliações" não trava (sem regex quadrática)', () => {
+  const t = performance.now();
+  assert.deepEqual(parseNovidades(`<body>${'Atividades 01/01 x '.repeat(40000)}</body>`), []);
+  assert.ok(performance.now() - t < 2000, `${(performance.now() - t).toFixed(0)} ms`);
+});
