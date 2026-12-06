@@ -18,7 +18,8 @@
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#12301F"
+        "backgroundColor": "#1F5B3A",
+        "monochromeImage": "./assets/monochrome-icon.png"
       }
     },
     "plugins": [
