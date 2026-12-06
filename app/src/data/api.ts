@@ -38,7 +38,9 @@ export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30
     });
     if (res.status === 401 && path !== '/login') { await SecureStore.deleteItemAsync(KEY); throw new SessaoExpirada(); }
     const corpo = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ErroApi(res.status < 500 && res.status !== 429 && typeof corpo?.erro === 'string' ? corpo.erro.slice(0, 200) : porStatus(res.status));
+    // 503 e 429 com mensagem vêm da própria API ("Servidor ocupado", "login em andamento"); sem mensagem, são do proxy
+    const daApi = typeof corpo?.erro === 'string' && (res.status < 500 || res.status === 503);
+    if (!res.ok) throw new ErroApi(daApi ? corpo.erro.slice(0, 200) : porStatus(res.status));
     return corpo;
   } catch (e) {
     if (e instanceof SessaoExpirada || e instanceof ErroApi) throw e;

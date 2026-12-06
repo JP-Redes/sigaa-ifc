@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Primeiro plano do ícone adaptativo do Android (o fundo verde vem do app.json). -->
+  <g id="marca" transform="translate(0 35)">
+    <!-- páginas -->
+    <path d="M498 404C432 360 346 350 276 370V652C346 632 432 642 498 688Z" fill="#F6F8F6"/>
+    <path d="M526 404C592 360 678 350 748 370V652C678 632 592 642 526 688Z" fill="#E6EEE7"/>
+    <!-- pauta da página direita -->
+    <g fill="none" stroke="#1F5B3A" stroke-width="14" stroke-linecap="round" opacity="0.55">
+      <path d="M574 448C620 424 666 418 704 424"/>
+      <path d="M574 508C620 484 666 478 704 484"/>
+      <path d="M574 568C612 548 650 542 680 546"/>
+    </g>
+    <!-- ponto âmbar: o "agora" / o prazo -->
+    <circle cx="512" cy="300" r="34" fill="#D9A04A"/>
+  </g>
+</svg>

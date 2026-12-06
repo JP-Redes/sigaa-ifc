@@ -41,11 +41,21 @@ Em Settings → Secrets and variables → Actions → aba **Variables**, crie a 
 ## 3. Gerar uma versão
 
 1. Atualize `version` em [`app/app.json`](../app/app.json) (é o número que aparece para o aluno).
-2. Crie e envie a tag:
+2. Crie e envie a tag. Use tag **anotada**: as linhas que começam com `- ` viram as novidades mostradas no aviso de atualização do app (até 4):
    ```bash
-   git tag v0.3.0 && git push origin v0.3.0
+   git tag -a v0.7.0 -m "Versão 0.7.0" -m "- Visual novo, mais leve" -m "- Aviso quando houver atualização"
+   git push origin v0.7.0
    ```
-3. O workflow compila, confere a assinatura e publica o `.apk` na Release da tag.
+3. O workflow compila, confere a assinatura e publica na Release da tag o `.apk` e o `versao.json`.
+
+### Aviso de atualização no app
+O `versao.json` (`{ "versao", "apk", "notas" }`) é o que o app consulta para avisar que há versão nova. Ele lê
+`https://github.com/<repo>/releases/latest/download/versao.json` ao abrir e ao voltar para a tela (no máximo a cada 6 h),
+sem usar a API do GitHub, que limita 60 consultas por hora por IP (no Wi-Fi do campus todos saem pelo mesmo IP).
+Se a versão publicada for maior que a do app, aparece a folha **"Nova versão disponível"** com **Baixar atualização**
+(abre o APK no navegador) e **Agora não** (esconde aquela versão por um dia). No Perfil, **Procurar atualização** verifica na hora.
+Só links das Releases do próprio repositório são abertos. Releases antigas sem `versao.json` também são reconhecidas pelo número da tag.
+Para usar um fork, defina `EXPO_PUBLIC_REPO=usuario/repo` no build.
 
 O `versionCode` (número interno que o Android usa para aceitar a atualização) é o número da execução do workflow, então cada APK novo é sempre maior que o anterior.
 

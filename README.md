@@ -1,37 +1,67 @@
-<p align="center"><img src="docs/img/banner.png" alt="SIGAA IFC" width="100%"></p>
+<p align="center"><img src="docs/img/banner.png" alt="SIGAA IFC: o SIGAA do IFC, redesenhado para o celular" width="100%"></p>
 
-# SIGAA IFC
+<h1 align="center">SIGAA IFC</h1>
 
-[![CI](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml/badge.svg)](https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml)
-![Expo](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo)
-![Vibe coded](https://img.shields.io/badge/feito%20com-vibe%20coding-8A2BE2)
+<p align="center">
+  <a href="https://github.com/JP-Redes/sigaa-ifc/releases/latest"><img alt="Última versão" src="https://img.shields.io/github/v/release/JP-Redes/sigaa-ifc?label=vers%C3%A3o&color=1F5B3A"></a>
+  <a href="https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/JP-Redes/sigaa-ifc/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Android" src="https://img.shields.io/badge/Android-APK-1F5B3A?logo=android&logoColor=white">
+  <img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo">
+</p>
 
-Um app de celular que redesenha o SIGAA do IFC: mais limpo, rápido e pensado para o dia a dia do aluno.
+<p align="center">
+  App de celular, não oficial, para o SIGAA do Instituto Federal Catarinense.<br>
+  Aulas do dia, notas, frequência e materiais dos professores num app leve, pensado para consultar entre uma aula e outra.
+</p>
 
-Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Claude](https://claude.ai), do design à API. Nasceu como estudo e curiosidade, **sem vínculo oficial com o IFC**.
+<p align="center">
+  <a href="https://github.com/JP-Redes/sigaa-ifc/releases/latest"><b>Baixar o APK</b></a> ·
+  <a href="#telas">Ver as telas</a> ·
+  <a href="docs/SEGURANCA.md">Segurança</a> ·
+  <a href="#desenvolvimento">Desenvolvimento</a>
+</p>
 
-## O que tem
+---
 
-- **Início:** aula de hoje, semana, próximas atividades, média e **seletor de semestre** (as turmas dos semestres anteriores aparecem na aba Turmas, com materiais, notas e frequência daquela época)
-- **Login:** opção **"Salvar senha neste celular"** (desligada por padrão), guardada só no cofre do aparelho
-- **Turmas:** professor, notas, frequência e postagens: o **texto que o professor escreve** em cada tópico, **tarefas com prazo**, avisos de aula cancelada e **Abrir** e **Baixar** para os materiais
-- **Agenda:** aulas da semana, prazos e suas próprias marcações (provas, trabalhos, lembretes), salvas só no celular
-- **Plano de ensino e programa** de cada turma: cronograma, avaliações, ementa, objetivos e conteúdo
-- **Notas e frequência:** faltas por dia e limite de 25%
-- **Perfil:** progresso do curso, MC/IRA, **documentos** (comprovante de matrícula, declaração de vínculo, atestado de frequência) e **tema escuro**
-- **Animações:** telas que deslizam, listas em cascata, botões que reagem ao toque e barras que enchem; somem se o celular estiver com "Remover animações" ligado
+## Instalar
+
+1. No celular Android, abra a [última Release](https://github.com/JP-Redes/sigaa-ifc/releases/latest) e baixe o arquivo `sigaa-ifc-vX.Y.Z.apk`.
+2. Toque no arquivo baixado e permita a instalação pelo navegador, se o Android pedir.
+3. Entre com o mesmo usuário e senha do SIGAA.
+
+Daqui em diante o próprio app avisa quando sai uma versão nova e leva direto ao download. A atualização instala por cima, sem perder nada.
+
+> Baixe só pelo link oficial das Releases. Um APK repassado por outras pessoas pode ter sido alterado.
+> O Google Play Protect pode avisar que o app não vem da Play Store; é o esperado para apps distribuídos fora da loja.
+
+## Recursos
+
+| | |
+|---|---|
+| **Início** | Linha do tempo das aulas de hoje com a aula atual em destaque, próximas atividades com prazo, média de conclusão e o último aviso dos professores. |
+| **Turmas** | Lista do semestre com a presença de cada turma. Dentro da turma: aulas publicadas com o texto do professor, materiais para **abrir** ou **baixar** (PDF, vídeo, link), tarefas com prazo, notas, frequência e plano de ensino. Semestres anteriores ficam disponíveis para consulta. |
+| **Agenda** | Semana com as aulas, os prazos do SIGAA e marcações próprias (provas, trabalhos, lembretes), guardadas só no celular. |
+| **Boletim** | Notas (AV1–AV3, unidades e semestres anteriores com a situação) e frequência por turma, com o mínimo de 75% marcado e o limite estimado de faltas. |
+| **Perfil** | Progresso do curso, MC e IRA, emissão de **declaração de vínculo**, **atestado de frequência** e **comprovante de matrícula** em PDF, e tema escuro. |
+| **Atualizações** | Aviso de nova versão ao abrir o app, com as novidades e o botão para baixar. |
+
+Também: login com a opção **Salvar senha neste celular** (desligada por padrão, guardada no cofre do aparelho), tema claro e escuro, animações discretas que respeitam a opção **Remover animações** do Android, e um **modo demonstração** com dados fictícios.
 
 ## Telas
 
-> Imagens com **dados fictícios** (modo demonstração).
+> Capturas do modo demonstração, com **dados fictícios**.
 
-| Login | Início | Turma | Notas |
+| Início | Turmas | Turma | Notas e frequência |
 |:--:|:--:|:--:|:--:|
-| <img src="docs/img/login.png" width="180"> | <img src="docs/img/inicio.png" width="180"> | <img src="docs/img/arquivos.png" width="180"> | <img src="docs/img/notas.png" width="180"> |
+| <img src="docs/img/inicio.png" width="190" alt="Início"> | <img src="docs/img/turmas.png" width="190" alt="Lista de turmas"> | <img src="docs/img/turma.png" width="190" alt="Aulas de uma turma"> | <img src="docs/img/turma-notas.png" width="190" alt="Notas e frequência da turma"> |
 
-| Agenda | Documentos | Frequência | Início (escuro) |
+| Boletim | Frequência | Agenda | Perfil |
 |:--:|:--:|:--:|:--:|
-| <img src="docs/img/agenda.png" width="180"> | <img src="docs/img/perfil-documentos.png" width="180"> | <img src="docs/img/frequencia.png" width="180"> | <img src="docs/img/inicio-escuro.png" width="180"> |
+| <img src="docs/img/boletim.png" width="190" alt="Boletim"> | <img src="docs/img/frequencia.png" width="190" alt="Frequência"> | <img src="docs/img/agenda.png" width="190" alt="Agenda"> | <img src="docs/img/perfil.png" width="190" alt="Perfil"> |
+
+| Login | Nova versão | Início (escuro) | Boletim (escuro) |
+|:--:|:--:|:--:|:--:|
+| <img src="docs/img/login.png" width="190" alt="Login"> | <img src="docs/img/atualizacao.png" width="190" alt="Aviso de nova versão"> | <img src="docs/img/inicio-escuro.png" width="190" alt="Início no tema escuro"> | <img src="docs/img/boletim-escuro.png" width="190" alt="Boletim no tema escuro"> |
 
 ## Como funciona
 
@@ -39,22 +69,50 @@ Projeto **vibecodado**: idealizado por mim e construído em conversa com o [Clau
 App (Expo / React Native)  ──HTTPS──▶  API (Node + Fastify)  ──▶  SIGAA
 ```
 
-A API entra no SIGAA com os dados do aluno e devolve JSON para o app. O servidor nunca grava a senha. No celular fica só o token de sessão no cofre do aparelho, e a senha apenas se o aluno ligar "Salvar senha". Detalhes em [`docs/SEGURANCA.md`](docs/SEGURANCA.md).
+O app conversa com uma API própria, que entra no SIGAA em nome do aluno, lê as páginas e devolve só os dados em JSON.
 
-Pensado para o campus: a turma inteira pode entrar ao mesmo tempo pelo mesmo Wi-Fi (não há limite por IP).
+- **Senha:** o servidor nunca grava a senha. No celular fica apenas o token de sessão, no cofre do aparelho, e a senha só se o aluno ligar **Salvar senha**.
+- **Uso no campus:** a turma inteira pode entrar ao mesmo tempo pelo mesmo Wi-Fi. Os limites de uso são por aluno, não por IP, e o servidor divide as vagas de forma justa quando o SIGAA fica lento.
+- **Documentos:** relatórios do SIGAA são limpos no servidor e gerados em PDF no próprio celular, sem scripts nem acesso à rede.
 
-| Pasta | O quê |
+Detalhes em [`docs/SEGURANCA.md`](docs/SEGURANCA.md). Para relatar uma falha, veja [`SECURITY.md`](SECURITY.md).
+
+| Pasta | Conteúdo |
 |---|---|
-| [`app/`](app/README.md) | app Expo SDK 58 / React Native 0.88 |
-| [`api/`](api/README.md) | API Node 24 + Fastify 5, roda em Docker atrás do nginx |
-| [`docs/`](docs) | segurança e como gerar o APK |
+| [`app/`](app/README.md) | App Expo SDK 58, React Native 0.88, TypeScript |
+| [`api/`](api/README.md) | API Node 24 + Fastify 5, em Docker atrás do nginx |
+| [`docs/`](docs) | Segurança, geração do APK e imagens |
+| [`design/`](design) | Telas de referência do visual |
 
-## Baixar
+## Desenvolvimento
 
-APK para Android na aba [**Releases**](https://github.com/JP-Redes/sigaa-ifc/releases) (versão atual: **v0.6.0**). Quem já tem a v0.3.0 ou mais nova instala por cima; versões anteriores precisam ser desinstaladas antes.
+```bash
+# API
+cd api && npm ci && npm run dev        # testes: npm test
 
-Cada tag `v*` gera e publica um APK assinado automaticamente (veja [`docs/APK.md`](docs/APK.md)).
+# App (sem EXPO_PUBLIC_API_URL ele abre em modo demonstração)
+cd app && npm ci && npx expo start     # tipos: npm run typecheck
+```
 
-## Aviso
+Variáveis, rotas e deploy estão em [`api/README.md`](api/README.md) e [`app/README.md`](app/README.md).
 
-Projeto pessoal e não oficial.
+### Publicar uma versão
+
+Cada tag `v*` compila, assina e publica o APK na Release, junto com o `versao.json` que o app usa para avisar da atualização. As linhas que começam com `- ` na mensagem da tag aparecem como novidades no aviso:
+
+```bash
+git tag -a v0.7.0 -m "Versão 0.7.0" -m "- Visual novo, mais leve" -m "- Aviso quando houver atualização"
+git push origin v0.7.0
+```
+
+Passo a passo, incluindo a chave de assinatura, em [`docs/APK.md`](docs/APK.md).
+
+## Design
+
+O visual foi desenhado no [Sleek](https://sleek.design) a partir de uma direção de "caderno de campo": papel claro, tinta verde-escura e o verde da instituição usado só no que pede atenção. O âmbar marca prazos e o vermelho, frequência em risco. A tipografia é a [Manrope](https://fonts.google.com/specimen/Manrope) e os ícones são do [Phosphor](https://phosphoricons.com). As telas de referência estão em [`design/sleek/`](design/sleek).
+
+## Sobre
+
+Projeto pessoal, idealizado por mim e construído em conversa com o [Claude](https://claude.ai), do design à API. Nasceu como estudo e curiosidade.
+
+**Não é um produto oficial do IFC** e não tem vínculo com a instituição nem com os desenvolvedores do SIGAA. O app só mostra o que o próprio aluno já vê no portal.

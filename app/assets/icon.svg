@@ -1,14 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1B7F46"/>
-      <stop offset="1" stop-color="#0F2A1B"/>
-    </linearGradient>
-  </defs>
-  <rect width="1024" height="1024" fill="url(#g)"/>
-  <!-- livro aberto: duas páginas curvas -->
-  <path d="M500 392C430 344 340 336 270 358V650C340 628 430 636 500 686Z" fill="#FFFFFF"/>
-  <path d="M524 392C594 344 684 336 754 358V650C684 628 594 636 524 686Z" fill="#BFE3CB"/>
-  <!-- ponto de destaque -->
-  <circle cx="512" cy="272" r="36" fill="#FFFFFF"/>
+  <!-- Ícone no visual novo: verde-floresta liso, caderno aberto em papel e sálvia, pauta fina e o ponto âmbar do "agora". -->
+  <rect width="1024" height="1024" fill="#1F5B3A"/>
+  <g id="marca" transform="translate(0 35)">
+    <!-- páginas -->
+    <path d="M498 404C432 360 346 350 276 370V652C346 632 432 642 498 688Z" fill="#F6F8F6"/>
+    <path d="M526 404C592 360 678 350 748 370V652C678 632 592 642 526 688Z" fill="#E6EEE7"/>
+    <!-- pauta da página direita -->
+    <g fill="none" stroke="#1F5B3A" stroke-width="14" stroke-linecap="round" opacity="0.55">
+      <path d="M574 448C620 424 666 418 704 424"/>
+      <path d="M574 508C620 484 666 478 704 484"/>
+      <path d="M574 568C612 548 650 542 680 546"/>
+    </g>
+    <!-- ponto âmbar: o "agora" / o prazo -->
+    <circle cx="512" cy="300" r="34" fill="#D9A04A"/>
+  </g>
 </svg>

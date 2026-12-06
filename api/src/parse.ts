@@ -301,11 +301,10 @@ function textoComLinhas(bruto: string): string {
  * documento, sem os links (que já viram itens) nem o menu. As quebras de bloco (<p>, <br>, <li>…) viram linhas.
  * Só olha dentro do menor elemento que contém todos os cabeçalhos, para não pegar o rodapé ou a barra lateral.
  */
-function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: ReturnType<cheerio.CheerioAPI>[number][]): string[] {
+function descricoesDosTopicos($: cheerio.CheerioAPI, cabs: No[]): string[] {
   const textos = cabs.map(() => '');
   const indice = new Map(cabs.map((c, i) => [c, i]));
-  let raiz = cabs[0].parent ?? cabs[0];
-  while (raiz.parent && !cabs.every((c) => c === raiz || $.contains(raiz as never, c as never))) raiz = raiz.parent;
+  const raiz = menorAncestralComum(cabs);
   let atual = -1;
   const visitar = (no: ReturnType<cheerio.CheerioAPI>[number]) => {
     if (no.type === 'text') { if (atual >= 0) textos[atual] += $(no).text(); return; }
@@ -333,50 +332,125 @@ function tipoItem(titulo: string, href: string, temArquivo: boolean, ehTarefa: b
   return 'outro';
 }
 
+type No = ReturnType<cheerio.CheerioAPI>[number];
+/** Limites do que se lê de uma turma virtual (um semestre real fica bem abaixo disso). */
+const MAX_TOPICOS = 500;
+const MAX_ITENS = 2000;
+/** Cabeçalho de tópico é curto: elemento com mais texto que isso nunca é cabeçalho. */
+const MAX_TEXTO_CAB = 400;
+
+/**
+ * O mesmo que $(el).text() para cada elemento, numa passada só de baixo para cima, mas só para os elementos de
+ * texto curto: os de texto longo (e todos os seus ancestrais) ficam null, sem montar strings grandes. Assim achar
+ * os cabeçalhos custa tempo linear no tamanho da página, mesmo com milhares de elementos aninhados.
+ */
+function textosCurtos(todos: No[]): Map<No, string | null> {
+  const m = new Map<No, string | null>();
+  const teto = MAX_TEXTO_CAB * 4; // folga para espaços e quebras de linha que o limpa() junta
+  for (let i = todos.length - 1; i >= 0; i--) { // ordem de documento invertida: filhos antes dos pais
+    const el = todos[i];
+    let t: string | null = '';
+    for (const f of ('children' in el ? el.children : []) as No[]) {
+      let parte: string | null;
+      if (f.type === 'text') parte = (f as unknown as { data: string }).data;
+      else if (m.has(f)) parte = m.get(f)!;
+      else continue; // comentários
+      if (parte === null || t.length + parte.length > teto) { t = null; break; }
+      t += parte;
+    }
+    m.set(el, t);
+  }
+  return m;
+}
+
+/** Menor elemento que contém (ou é) todos os nós da lista. Linear: cada ancestral é visitado uma vez só. */
+function menorAncestralComum(nos: No[]): No {
+  const cadeia: No[] = [];
+  for (let x: No | null = nos[0].parent ?? nos[0]; x; x = x.parent as No | null) cadeia.push(x);
+  const pos = new Map<No, number>(cadeia.map((n, i) => [n, i]));
+  let max = 0;
+  for (const c of nos) {
+    const caminho: No[] = [];
+    let x: No | null = c;
+    while (x && !pos.has(x)) { caminho.push(x); x = x.parent as No | null; }
+    if (!x) return cadeia[cadeia.length - 1];
+    const p = pos.get(x)!;
+    for (const y of caminho) pos.set(y, p); // quem passar por aqui chega no mesmo ancestral
+    if (p > max) max = p;
+  }
+  return cadeia[max];
+}
+
+/** Um link da turma virtual vira item do tópico (ou undefined, se for o rodapé com a versão do SIGAA). */
+function itemDoLink($: cheerio.CheerioAPI, a: No): ItemTopico | undefined {
+  const bruto = limpa($(a).text());
+  if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) return undefined; // ignora o rodapé (versão do SIGAA)
+  const href = $(a).attr('href') ?? '';
+  const onclick = $(a).attr('onclick') ?? '';
+  const arquivo = idArquivo(onclick);
+  const externo = /^https?:\/\//i.test(href) && !ehDoSigaa(href);
+  // tarefa: o link abre o envio da tarefa no SIGAA, não baixa nada ("idEnviarMaterialTarefa")
+  const ehTarefa = /Tarefa/.test(`${$(a).attr('id') ?? ''} ${onclick}`);
+  const tipo = tipoItem(bruto, href, !!arquivo, ehTarefa);
+  const descricao = descricaoItem(limpa($(a).closest('.item').find('.descricao-item').first().text()));
+  return {
+    titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
+    tipo,
+    ...(descricao ? { descricao } : {}),
+    ...(externo ? { url: href } : {}),
+    ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
+  };
+}
+
 /**
  * Página inicial da turma virtual: tópicos de aula ("5. HTTP (02/09/2026 - 02/09/2026)"), o texto que o professor
  * escreveu em cada um e os materiais postados dentro dele. Não depende de classes CSS: acha os cabeçalhos pelo texto
  * e agrupa o que vem depois de cada um, em ordem de documento.
+ *
+ * Tudo em tempo linear (o conteúdo é escrito por professores e chega a 5 MB): o texto dos elementos é calculado
+ * uma vez só, e os links são distribuídos entre os tópicos numa passada só, em ordem de documento.
  */
 export function parseConteudoTurma(html: string): Topico[] {
   const $ = cheerio.load(html);
   const todos = $('*').toArray();
-  const ehCab = (el: (typeof todos)[number]) => CAB_TOPICO.test(limpa($(el).text()));
-  const cabs = todos.filter((el) => ehCab(el) && !$(el).children().toArray().some(ehCab) && !$(el).closest('a').length);
-  if (!cabs.length) return [];
-  const topicos: Topico[] = [];
+  const textos = textosCurtos(todos);
+  const ehCab = new Set<No>();
+  for (const el of todos) {
+    const t = textos.get(el);
+    if (t == null) continue;
+    const l = limpa(t);
+    if (l.length <= MAX_TEXTO_CAB && CAB_TOPICO.test(l)) ehCab.add(el);
+  }
+  // o cabeçalho é o elemento mais de dentro que casa (não o div que o envolve), e nunca um link
+  const cabsTodos: No[] = [];
+  for (const el of todos) {
+    if (cabsTodos.length > MAX_TOPICOS) break;
+    if (ehCab.has(el) && !$(el).children().toArray().some((c) => ehCab.has(c)) && !$(el).closest('a').length) cabsTodos.push(el);
+  }
+  if (!cabsTodos.length) return [];
+  // um a mais que o limite: o seguinte só marca onde o último tópico termina
+  const cabs = cabsTodos.slice(0, MAX_TOPICOS);
   const ordem = new Map(todos.map((el, i) => [el, i]));
-  const indices = cabs.map((c) => ordem.get(c)!);
-  const links = $('a').toArray().filter((a) => !$(a).closest('.itemMenu, #menu, #menuLateral').length && !$(a).find('.itemMenu').length);
-  const descricoes = descricoesDosTopicos($, cabs);
-  cabs.forEach((c, k) => {
-    const m = limpa($(c).text()).match(CAB_TOPICO)!;
-    const ini = indices[k], fim = indices[k + 1] ?? Infinity;
-    const itens: ItemTopico[] = [];
-    for (const a of links) {
-      const pos = ordem.get(a)!;
-      if (pos <= ini || pos >= fim) continue;
-      const bruto = limpa($(a).text());
-      if (!bruto || /^v?\d+(\.\d+){2,}$/.test(bruto)) continue; // ignora o rodapé (versão do SIGAA)
-      const href = $(a).attr('href') ?? '';
-      const onclick = $(a).attr('onclick') ?? '';
-      const arquivo = idArquivo(onclick);
-      const externo = /^https?:\/\//i.test(href) && !ehDoSigaa(href);
-      // tarefa: o link abre o envio da tarefa no SIGAA, não baixa nada ("idEnviarMaterialTarefa")
-      const ehTarefa = /Tarefa/.test(`${$(a).attr('id') ?? ''} ${onclick}`);
-      const tipo = tipoItem(bruto, href, !!arquivo, ehTarefa);
-      const descricao = descricaoItem(limpa($(a).closest('.item').find('.descricao-item').first().text()));
-      itens.push({
-        titulo: bruto.replace(/\s*\(Link Externo\)\s*$/i, ''),
-        tipo,
-        ...(descricao ? { descricao } : {}),
-        ...(externo ? { url: href } : {}),
-        ...(tipo === 'arquivo' && arquivo ? { arquivo } : {}),
-      });
-    }
-    topicos.push({ titulo: limpa(m[1]), inicio: m[2], fim: m[3] ?? m[2], ...(descricoes[k] ? { descricao: descricoes[k] } : {}), itens });
+  const indices = cabsTodos.map((c) => ordem.get(c)!);
+  const descricoes = descricoesDosTopicos($, cabsTodos);
+
+  const itens: ItemTopico[][] = cabs.map(() => []);
+  let k = -1;
+  let total = 0;
+  for (const a of $('a').toArray()) {
+    const pos = ordem.get(a)!;
+    while (k + 1 < indices.length && indices[k + 1] < pos) k++;
+    if (k < 0) continue; // antes do primeiro tópico
+    if (k >= cabs.length || total >= MAX_ITENS) break; // depois do último tópico lido
+    if ($(a).closest('.itemMenu, #menu, #menuLateral').length || $(a).find('.itemMenu').length) continue;
+    const item = itemDoLink($, a);
+    if (item) { itens[k].push(item); total++; }
+  }
+
+  return cabs.map((c, i) => {
+    const m = limpa(textos.get(c)!).match(CAB_TOPICO)!;
+    return { titulo: limpa(m[1]), inicio: m[2], fim: m[3] ?? m[2], ...(descricoes[i] ? { descricao: descricoes[i] } : {}), itens: itens[i] };
   });
-  return topicos;
 }
 
 const hora = (h: string, m: string) => `${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
@@ -415,7 +489,13 @@ export function parseProfessores(html: string): string[] {
 /** Barra lateral "Atividades": "28/10 Novo conteúdo adicionado", "14/10 Novo Tópico de Aula: ...". */
 export function parseNovidades(html: string): Novidade[] {
   const texto = limpa(cheerio.load(html)('body').text());
-  const bloco = texto.match(/\bAtividades\s+(\d{2}\/\d{2}\s.+?)\s+Avaliações\b/)?.[1] ?? '';
+  // Procura o começo e o fim do bloco separadamente (sem uma regex com .+? sobre a página toda, que fica
+  // quadrática quando "Atividades" se repete sem um "Avaliações" depois).
+  const ini = texto.match(/\bAtividades\s+(?=\d{2}\/\d{2}\s)/);
+  if (!ini || ini.index === undefined) return [];
+  const resto = texto.slice(ini.index + ini[0].length);
+  const fim = resto.search(/\s+Avaliações\b/);
+  const bloco = fim > 0 ? resto.slice(0, Math.min(fim, 20_000)) : '';
   return bloco.split(/(?=\b\d{2}\/\d{2}\s)/).map((x) => limpa(x)).filter(Boolean)
     .map((x) => ({ data: x.slice(0, 5), texto: x.slice(6) })).filter((x) => x.texto);
 }
