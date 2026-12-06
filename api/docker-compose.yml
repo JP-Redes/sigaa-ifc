@@ -12,6 +12,10 @@ services:
       MAX_SESSOES: ${MAX_SESSOES:-300}
       # Logins conversando com o SIGAA ao mesmo tempo (uma turma entrando junta no começo da aula).
       MAX_LOGINS: ${MAX_LOGINS:-20}
+      # Desses, quantos podem vir do mesmo IP (o Wi-Fi do campus é um IP só: mantenha folgado).
+      MAX_LOGINS_POR_IP: ${MAX_LOGINS_POR_IP:-10}
+      # Downloads de material/documento ao mesmo tempo (1 por usuário).
+      MAX_DOWNLOADS: ${MAX_DOWNLOADS:-10}
     # Sem "ports": a API só é alcançável pelo nginx, dentro da rede Docker.
     read_only: true
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]

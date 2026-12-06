@@ -1,7 +1,9 @@
-import Fastify from 'fastify';
+import Fastify, { FastifyReply } from 'fastify';
+import { Readable, Transform, pipeline } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { SigaaClient, SigaaError, lerLimitado } from './sigaa.js';
 import { decodificar } from './util.js';
-import { ErroHttp, Sessoes, Tentativas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
+import { EmAndamento, ErroHttp, Limites, Sessoes, Tentativas, Vagas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
 import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
 import { parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 import { chaveFoto, fotoEmCache, reduzirFoto } from './foto.js';
@@ -9,7 +11,11 @@ import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseN
 import { Dados, DetalheTurma, SecaoTurma, Semestres, Turma, TurmaExtras } from './types.js';
 
 type Sessao = {
+  /** HMAC do usuário: os limites de uso e as vagas de download são por usuário, não por sessão. */
+  usuario: string;
   client: SigaaClient; fila: Promise<unknown>;
+  /** Pedidos esperando ou rodando na fila desta sessão. */
+  pendentes: number;
   cache?: { dados: Dados; at: number };
   det?: { dados: DetalheTurma[]; at: number };
   extras: Map<string, { dados: TurmaExtras; at: number }>;
@@ -18,7 +24,6 @@ type Sessao = {
   /** Turmas de todos os semestres ("Ver turmas anteriores") e detalhes já buscados de semestres anteriores. */
   turmas?: { dados: TurmaListada[]; at: number };
   detSem: Map<string, { dados: DetalheTurma[]; at: number }>;
-  uso: Map<string, { n: number; ate: number }>;
 };
 
 const MIN = 60_000;
@@ -28,6 +33,8 @@ const CACHE_EXTRAS = 10 * MIN;
 const CACHE_SEMESTRES = 30 * MIN; // semestres que já acabaram quase não mudam
 const SEMESTRE = /^\d{4}\.\d$/;
 const MAX_ARQUIVO = 30 * 1024 * 1024;
+/** Pedidos na fila de uma sessão (acima do limite de /foto por minuto, para a lista de participantes caber). */
+const MAX_FILA = 150;
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : padrao; };
 
 /** Mensagem de erro que o SIGAA mostra no topo da página ("Usuário não autorizado…"), sem HTML. */
@@ -45,21 +52,35 @@ function pick<T extends object>(o: T, ks: (keyof T)[]): Partial<T> {
 export async function criarApp() {
   const sessoes = new Sessoes<Sessao>({
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
+    // Sessão que sai (logout, expulsa por um 4º login, expirada) para tudo o que estava fazendo no SIGAA.
+    aoRemover: (s) => s.client.encerrar(),
   });
-  // Sem limite por IP: no Wi-Fi do campus a turma inteira sai pelo mesmo IP público, e um limite por IP tiraria o login
-  // de todo mundo. A proteção contra adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min,
-  // venha de onde vier.
+  // Limites de uso por USUÁRIO (entrar de novo não zera o limite).
+  const limites = new Limites();
+  // A proteção contra adivinhar senha é por usuário: 5 senhas erradas bloqueiam aquele usuário por 15 min, venha de onde vier.
   const falhasUsuario = new Tentativas(5, 15 * MIN);
-  // Logins conversando com o SIGAA ao mesmo tempo (cada um leva alguns segundos). Folga para uma turma entrar junta
-  // no começo da aula; o teto existe só para o servidor não abrir conexões sem limite com o SIGAA.
+  // Um login por usuário de cada vez: tentativas em paralelo não furam o limite de 5 senhas erradas.
+  const loginEmAndamento = new EmAndamento();
+  // Logins conversando com o SIGAA ao mesmo tempo. No Wi-Fi do campus a turma inteira sai pelo mesmo IP público, então
+  // o limite por IP é só de logins SIMULTÂNEOS e folgado (MAX_LOGINS_POR_IP); quem chega com tudo cheio espera alguns
+  // segundos numa fila justa em vez de receber "ocupado" na hora. Um IP sozinho nunca segura todas as vagas.
   const MAX_LOGINS = num(process.env.MAX_LOGINS, 20);
-  let loginsAtivos = 0;
-  let downloadsAtivos = 0;
-  /** Vaga de download (3 no servidor todo): só ocupa enquanto baixa, nunca enquanto espera a fila da sessão. */
-  const comVagaDeDownload = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (downloadsAtivos >= 3) throw new ErroHttp('Servidor ocupado. Tente novamente.', 503);
-    downloadsAtivos++;
-    try { return await fn(); } finally { downloadsAtivos--; }
+  const vagasLogin = new Vagas({
+    max: MAX_LOGINS, porChave: Math.min(num(process.env.MAX_LOGINS_POR_IP, 10), MAX_LOGINS),
+    filaMax: 200, filaPorChave: 60, esperaMs: 10_000, mensagem: 'Servidor ocupado. Tente novamente.',
+  });
+  // Downloads (materiais e documentos) conversando com o SIGAA ao mesmo tempo: no máximo 1 por usuário, com fila justa.
+  // O arquivo é repassado ao app enquanto chega (não fica inteiro na memória), então dá para ter mais vagas.
+  const vagasDownload = new Vagas({
+    max: num(process.env.MAX_DOWNLOADS, 10), porChave: 1,
+    filaMax: 100, filaPorChave: 3, esperaMs: 20_000, mensagem: 'Servidor ocupado. Tente novamente.',
+  });
+
+  /** Sinal que aborta quando o app desiste da requisição (fechou a conexão antes da resposta terminar). */
+  const sinalDoCliente = (reply: FastifyReply): AbortSignal => {
+    const ctl = new AbortController();
+    reply.raw.once('close', () => { if (!reply.raw.writableFinished) ctl.abort(); });
+    return ctl.signal;
   };
 
   // Só confia no cabeçalho X-Forwarded-For vindo do nginx (rede Docker privada), nunca de qualquer cliente.
@@ -67,6 +88,8 @@ export async function criarApp() {
   const app = Fastify({
     trustProxy: trust,
     bodyLimit: 2048,
+    // tempo para RECEBER a requisição do cliente (o nginx já entrega pronta; isto é só uma segunda barreira)
+    requestTimeout: 30_000,
     logger: {
       level: 'info',
       redact: ['req.headers.authorization', 'req.headers.cookie'],
@@ -91,16 +114,22 @@ export async function criarApp() {
     reply.header('cross-origin-resource-policy', 'same-origin');
   });
 
-  const limite = (s: Sessao, nome: string, max: number, janelaMs: number) => {
-    const agora = Date.now();
-    const e = s.uso.get(nome);
-    if (!e || e.ate < agora) { s.uso.set(nome, { n: 1, ate: agora + janelaMs }); return; }
-    if (++e.n > max) throw new ErroHttp('Muitas requisições. Aguarde um instante.', 429);
-  };
+  const limite = (s: Sessao, nome: string, max: number, janelaMs: number) => limites.usar(s.usuario, nome, max, janelaMs);
 
-  // O SIGAA guarda a "turma aberta" na sessão: as chamadas de uma mesma sessão rodam uma de cada vez.
-  const serial = <T>(s: Sessao, fn: () => Promise<T>): Promise<T> => {
-    const p = s.fila.then(fn, fn);
+  /**
+   * O SIGAA guarda a "turma aberta" na sessão: as chamadas de uma mesma sessão rodam uma de cada vez.
+   * Pedido de sessão encerrada (logout, expulsa) ou de app que já desistiu (`sinal`) não chega a rodar, e o que está
+   * rodando é cancelado (as idas ao SIGAA usam o sinal). A fila de cada sessão tem tamanho máximo.
+   */
+  const serial = <T>(s: Sessao, fn: () => Promise<T>, sinal?: AbortSignal): Promise<T> => {
+    if (s.pendentes >= MAX_FILA) throw new ErroHttp('Muitas requisições. Aguarde um instante.', 429);
+    s.pendentes++;
+    const rodar = () => {
+      if (s.client.encerrado) throw new ErroHttp('Sessão encerrada', 401);
+      if (sinal?.aborted) throw new ErroHttp('Requisição cancelada', 499);
+      return s.client.comSinal(sinal, fn);
+    };
+    const p = s.fila.then(rodar, rodar).finally(() => { s.pendentes--; });
     s.fila = p.catch(() => undefined);
     return p;
   };
@@ -125,24 +154,34 @@ export async function criarApp() {
     if (!cred) return reply.code(400).send({ erro: 'Usuário ou senha em formato inválido' });
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
 
-    const chaveU = `u:${hmac(cred.usuario.toLowerCase())}`;
+    const usuario = hmac(cred.usuario.toLowerCase());
+    const chaveU = `u:${usuario}`;
     const espera = falhasUsuario.restante(chaveU);
     if (espera > 0) {
       reply.header('retry-after', String(Math.ceil(espera / 1000)));
       return reply.code(429).send({ erro: 'Muitas tentativas. Tente novamente em alguns minutos.' });
     }
-    if (loginsAtivos >= MAX_LOGINS) return reply.code(503).send({ erro: 'Servidor ocupado. Tente novamente.' });
+    // Um login por usuário de cada vez: a contagem de senhas erradas acontece antes da próxima tentativa começar.
+    const soltar = loginEmAndamento.tentar(chaveU);
+    if (!soltar) return reply.code(429).send({ erro: 'Já há um login em andamento para este usuário. Aguarde.' });
 
     const client = new SigaaClient();
-    loginsAtivos++;
+    const sinal = sinalDoCliente(reply);
     try {
-      await client.login(cred.usuario, cred.senha); // a senha não é guardada em lugar nenhum
+      await vagasLogin.com(req.ip, async () => {
+        try {
+          await client.login(cred.usuario, cred.senha, sinal); // a senha não é guardada em lugar nenhum
+        } catch (e) {
+          if (e instanceof SigaaError && e.status === 401) falhasUsuario.falha(chaveU);
+          throw e;
+        }
+      }, sinal);
     } catch (e) {
-      if (e instanceof SigaaError && e.status === 401) falhasUsuario.falha(chaveU);
+      client.encerrar();
       throw e;
-    } finally { loginsAtivos--; }
+    } finally { soltar(); }
     falhasUsuario.zerar(chaveU);
-    const token = sessoes.criar(hmac(cred.usuario.toLowerCase()), { client, fila: Promise.resolve(), emVoo: { detSem: new Map() }, extras: new Map(), misc: new Map(), uso: new Map(), detSem: new Map() });
+    const token = sessoes.criar(usuario, { usuario, client, fila: Promise.resolve(), pendentes: 0, emVoo: { detSem: new Map() }, extras: new Map(), misc: new Map(), detSem: new Map() });
     return { token };
   });
 
@@ -333,7 +372,7 @@ export async function criarApp() {
    * plano de ensino, datas de avaliação, notícias e tarefas. `secoes` limita o que é buscado (cada seção
    * é uma ida ao SIGAA) e o resultado fica 10 min em cache por sessão.
    */
-  app.get<{ Querystring: { id?: string; secoes?: string } }>('/turma', async (req) => {
+  app.get<{ Querystring: { id?: string; secoes?: string } }>('/turma', async (req, reply) => {
     const s = sessao(req.headers.authorization);
     limite(s, 'turma', 20, MIN);
     const id = req.query.id ?? '';
@@ -371,7 +410,7 @@ export async function criarApp() {
       }
       guardarExtras(s, id, novo);
       return pick(novo, secoes);
-    });
+    }, sinalDoCliente(reply));
   });
 
   // Foto de perfil (aluno, colega ou professor) em miniatura. Só id numérico e chave de 8–64 caracteres.
@@ -383,13 +422,14 @@ export async function criarApp() {
     const k = chaveFoto(id, key);
     let f = fotoEmCache(k);
     if (!f) {
+      const sinal = sinalDoCliente(reply);
       f = await serial(s, async () => {
         const res = await s.client.foto(id, key);
         const tipo = res.headers.get('content-type') ?? '';
         if (!res.ok || !/^image\//i.test(tipo)) { await res.body?.cancel().catch(() => {}); throw new ErroHttp('Foto indisponível', 404); }
         const r = await reduzirFoto(k, await lerLimitado(res, 4 * 1024 * 1024), tipo);
         return { ...r, at: Date.now() };
-      });
+      }, sinal);
     }
     reply.header('content-type', f.tipo);
     reply.header('cache-control', 'private, max-age=86400'); // o app guarda no aparelho
@@ -427,7 +467,8 @@ export async function criarApp() {
     limite(s, 'doc', 6, MIN);
     const tipo = req.query.tipo ?? '';
     if (tipo !== 'comprovante' && !Object.hasOwn(DOCS_PDF, tipo)) throw new ErroHttp('Documento inválido', 400);
-    const r = await serial(s, () => comVagaDeDownload(async (): Promise<{ html: string } | { pdf: Buffer; nome: string }> => {
+    const sinal = sinalDoCliente(reply);
+    const r = await serial(s, () => vagasDownload.com(s.usuario, async (): Promise<{ html: string } | { pdf: Buffer; nome: string }> => {
       const portal = await s.client.portalDiscente();
       if (tipo === 'comprovante') {
         const res = await s.client.acaoMenu(portal, 'matriculaGraduacao.verComprovanteSolicitacoes');
@@ -442,7 +483,7 @@ export async function criarApp() {
         throw new ErroHttp(mensagemErro(corpo.toString('latin1')) ?? 'Documento indisponível no SIGAA', 403);
       }
       return { pdf: corpo, nome: doc.nome };
-    }));
+    }, AbortSignal.any([sinal, s.client.sinalFim])), sinal);
     if ('html' in r) return r;
     reply.header('content-type', 'application/pdf');
     reply.header('content-disposition', `attachment; filename="${r.nome}"`);
@@ -455,26 +496,48 @@ export async function criarApp() {
     limite(s, 'arq', 20, MIN);
     const id = req.query.id ?? '';
     if (typeof id !== 'string' || !/^[A-Za-z0-9]{8,64}$/.test(id)) throw new ErroHttp('Arquivo inválido', 400);
+    const sinal = sinalDoCliente(reply);
     const r = await serial(s, async () => {
       const turmaId = req.query.turma;
       const ref = typeof turmaId === 'string' && /^[a-z0-9-]{1,80}$/.test(turmaId) ? await acharTurma(s, turmaId) : undefined;
       if (!ref) throw new ErroHttp('Turma inválida', 400); // só turmas do próprio aluno (de qualquer semestre)
-      return comVagaDeDownload(async () => {
+      // A vaga (1 por usuário) fica ocupada até o arquivo terminar de chegar ao app, ou até ele desistir.
+      // esperando a vaga: desiste se o app desistir ou se a sessão acabar (logout)
+      const sair = await vagasDownload.entrar(s.usuario, AbortSignal.any([sinal, s.client.sinalFim]));
+      try {
         const ava = await ref.abrir();
         const res = await s.client.baixarArquivo(ava, id);
         const tipo = res.headers.get('content-type') ?? 'application/octet-stream';
         if (/text\/html|xhtml/i.test(tipo)) { await res.body?.cancel().catch(() => {}); throw new ErroHttp('Arquivo indisponível no SIGAA', 404); }
-        return { tipo, disp: res.headers.get('content-disposition'), corpo: await lerLimitado(res, MAX_ARQUIVO) };
-      });
+        const tamanho = Number(res.headers.get('content-length') ?? NaN);
+        if (tamanho > MAX_ARQUIVO) { await res.body?.cancel().catch(() => {}); throw new SigaaError('Arquivo grande demais', 502); }
+        if (!res.body) throw new ErroHttp('Arquivo indisponível no SIGAA', 404);
+        return { tipo, disp: res.headers.get('content-disposition'), tamanho, corpo: res.body, sair };
+      } catch (e) { sair(); throw e; }
+    }, sinal);
+
+    // Repassa o arquivo enquanto chega do SIGAA, contando os bytes: passou de MAX_ARQUIVO, corta.
+    let total = 0;
+    const limitador = new Transform({
+      transform(c: Buffer, _enc, feito) {
+        total += c.length;
+        if (total > MAX_ARQUIVO) feito(new SigaaError('Arquivo grande demais', 502)); else feito(null, c);
+      },
     });
+    const corpo = pipeline(Readable.fromWeb(r.corpo as unknown as WebReadableStream<Uint8Array>), limitador, (erro) => {
+      r.sair();
+      if (erro && !sinal.aborted) app.log.warn({ msg: 'download interrompido', erro: erro.message });
+    });
+    reply.raw.once('close', r.sair); // o app desistiu no meio: devolve a vaga na hora
     reply.header('content-type', r.tipo);
+    if (Number.isFinite(r.tamanho)) reply.header('content-length', String(r.tamanho));
     // sempre como anexo: nunca é renderizado como página
     reply.header('content-disposition', r.disp ? r.disp.replace(/^\s*inline/i, 'attachment') : 'attachment');
-    return reply.send(r.corpo);
+    return reply.send(corpo);
   });
 
   app.post('/logout', async (req) => {
-    sessoes.remover(tokenDe(req.headers.authorization));
+    sessoes.remover(tokenDe(req.headers.authorization)); // cancela também o que a sessão ainda estava fazendo
     return { ok: true };
   });
 
@@ -488,7 +551,7 @@ export async function criarApp() {
     reply.code(status).send({ erro: conhecido ? err.message : 'Erro interno' });
   });
 
-  const limpeza = setInterval(() => sessoes.varrer(), MIN);
+  const limpeza = setInterval(() => { sessoes.varrer(); limites.varrer(); }, MIN);
   limpeza.unref();
   app.addHook('onClose', async () => clearInterval(limpeza));
   return app;

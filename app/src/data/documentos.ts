@@ -8,6 +8,13 @@ const NOMES: Record<TipoDocumento, string> = {
   vinculo: 'Declaração de vínculo.pdf', frequencia: 'Atestado de frequência.pdf', comprovante: 'Comprovante de matrícula.pdf',
 };
 
+/**
+ * Segunda barreira no aparelho: o HTML do comprovante já vem limpo do servidor, mas antes de imprimir ganha uma
+ * política que proíbe scripts e qualquer acesso à rede no visualizador (vale mesmo se algo escapar da limpeza).
+ */
+const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`;
+export const comPoliticaSegura = (html: string) => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + CSP) : CSP + html);
+
 /** Gera o documento no aparelho (PDF) e devolve o caminho do arquivo. */
 export async function gerarDocumento(tipo: TipoDocumento): Promise<{ uri: string; nome: string }> {
   const nome = NOMES[tipo];
@@ -15,7 +22,7 @@ export async function gerarDocumento(tipo: TipoDocumento): Promise<{ uri: string
   if (tipo === 'comprovante') {
     const { html } = (await chamar('/documento?tipo=comprovante', {}, 60_000)) as { html: string };
     if (typeof html !== 'string' || html.length < 50) throw new Error('Resposta inesperada do servidor.');
-    const { uri } = await Print.printToFileAsync({ html });
+    const { uri } = await Print.printToFileAsync({ html: comPoliticaSegura(html) });
     return { uri, nome };
   }
   const token = await lerToken();

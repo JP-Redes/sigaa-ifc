@@ -29,7 +29,12 @@ npm run dev
 `npm run debug:html` salva `portal.html`, `notas.html` e `turma.html` (a primeira turma, ou a de `SIGAA_TURMA`) para ajustar os leitores, e mostra os tópicos lidos. Usa `SIGAA_USER`/`SIGAA_PASS`. Os arquivos têm dados pessoais e são ignorados pelo git: **nunca faça commit deles**.
 
 ## Limites de login
-Pensados para o Wi-Fi do campus, onde todos saem pelo mesmo IP: **não há limite por IP**. 5 senhas erradas bloqueiam aquele usuário por 15 min, e até `MAX_LOGINS` logins rodam ao mesmo tempo (os demais recebem "Servidor ocupado").
+Pensados para o Wi-Fi do campus, onde todos saem pelo mesmo IP: **não há limite de taxa por IP**. 5 senhas erradas bloqueiam aquele usuário por 15 min, e cada usuário tem um login por vez (tentativas em paralelo não furam o limite). Até `MAX_LOGINS` logins conversam com o SIGAA ao mesmo tempo, no máximo `MAX_LOGINS_POR_IP` vindos do mesmo IP (folgado: um IP sozinho não segura todas as vagas, e uma turma inteira entrando junta só espera alguns segundos). Quem chega com tudo cheio espera numa fila justa (até 10 s) em vez de receber "Servidor ocupado" na hora; cada login inteiro desiste depois de 12 s.
+
+## Limites de uso
+- Por **usuário** (somando as sessões dele; entrar de novo não zera): `/me` 30/min, `/detalhes` 6/min, `/turma` 20/min, `/foto` 120/min, `/arquivo` 20/min, `/documento` 6/min.
+- Downloads (`/arquivo`, `/documento`): até `MAX_DOWNLOADS` ao mesmo tempo no servidor, **1 por usuário**, com fila justa (até 20 s). O material é repassado ao app enquanto chega do SIGAA (não fica inteiro na memória).
+- Logout, sessão expulsa por um novo login ou expirada: o que ela ainda estava fazendo no SIGAA é cancelado. O mesmo quando o app desiste de uma requisição.
 
 ## Variáveis de ambiente
 | Variável | Padrão | Descrição |
@@ -39,6 +44,8 @@ Pensados para o Wi-Fi do campus, onde todos saem pelo mesmo IP: **não há limit
 | `ALLOWED_USERS` | vazio | usuários liberados, separados por vírgula (vazio = qualquer aluno) |
 | `MAX_SESSOES` | `300` | teto de sessões simultâneas |
 | `MAX_LOGINS` | `20` | logins em andamento ao mesmo tempo |
+| `MAX_LOGINS_POR_IP` | `10` | logins em andamento ao mesmo tempo vindos de um mesmo IP |
+| `MAX_DOWNLOADS` | `10` | downloads (materiais e documentos) ao mesmo tempo |
 | `TRUST_PROXY` | redes privadas | de quais proxies aceitar `X-Forwarded-For` |
 
 ## Deploy (Docker + nginx)
