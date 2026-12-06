@@ -1,41 +1,77 @@
 import { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Appearance, BackHandler, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Appearance, AppState, BackHandler, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
-import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+// Só os pesos usados (importar do pacote inteiro embutiria também os que o app não usa).
+import { useFonts } from 'expo-font';
+import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
+import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
+import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
+import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
+import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { carregarDados, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, sair, SessaoExpirada, temApi } from './src/data/api';
 import { limparCache } from './src/data/arquivos';
 import Login from './src/screens/Login';
 import { Dados, DetalheTurma as DetTurma, Semestres } from './src/data/types';
 import { aplicarTema, colors, fonts, TemaContext, themed } from './src/theme';
-import { IconBook, IconChart, IconClock, IconHome, IconUser, IconCalendar } from './src/components/Icons';
+import { IconeAgenda, IconeBoletim, IconeInicio, IconePerfil, IconeTurmas } from './src/components/Icons';
 import Home from './src/screens/Home';
-import { DetalheTurma, ListaTurmas } from './src/screens/Turmas';
+import { DetalheTurma, ListaTurmas, SecaoTurma } from './src/screens/Turmas';
 import Tarefas from './src/screens/Tarefas';
-import Notas from './src/screens/Notas';
-import Frequencia from './src/screens/Frequencia';
-import Perfil from './src/screens/Perfil';
+import Boletim from './src/screens/Boletim';
+import Perfil, { ResultadoBusca } from './src/screens/Perfil';
 import Agenda from './src/screens/Agenda';
-import { Chip } from './src/components/ui';
+import { Botao } from './src/components/ui';
 import { SeletorSemestre } from './src/components/SeletorSemestre';
+import { AvisoAtualizacao } from './src/components/AvisoAtualizacao';
+import { adiarAtualizacao, Atualizacao, compararVersoes, INTERVALO_VERIFICACAO_MS, ultimaVersao, verificarAtualizacao, VERSAO_APP } from './src/data/atualizacao';
 import { Entrada, Toque, useEscalaAtiva } from './src/components/anim';
 
-type Aba = 'home' | 'turmas' | 'agenda' | 'notas' | 'frequencia' | 'tarefas' | 'perfil';
-const ABAS: { id: Aba; label: string; Icon: typeof IconHome }[] = [
-  { id: 'home', label: 'Início', Icon: IconHome },
-  { id: 'turmas', label: 'Turmas', Icon: IconBook },
-  { id: 'agenda', label: 'Agenda', Icon: IconCalendar },
-  { id: 'notas', label: 'Notas', Icon: IconChart },
-  { id: 'frequencia', label: 'Frequência', Icon: IconClock },
-  { id: 'perfil', label: 'Perfil', Icon: IconUser },
+type Aba = 'home' | 'turmas' | 'agenda' | 'boletim' | 'tarefas' | 'perfil';
+const ABAS: { id: Aba; label: string; Icon: typeof IconeInicio }[] = [
+  { id: 'home', label: 'Início', Icon: IconeInicio },
+  { id: 'turmas', label: 'Turmas', Icon: IconeTurmas },
+  { id: 'agenda', label: 'Agenda', Icon: IconeAgenda },
+  { id: 'boletim', label: 'Boletim', Icon: IconeBoletim },
+  { id: 'perfil', label: 'Perfil', Icon: IconePerfil },
 ];
+
+/**
+ * Procura versão nova do app ao abrir e quando ele volta para a frente (no máximo a cada 6 h).
+ * Funciona também na tela de login: quem está com uma versão velha precisa saber mesmo sem entrar.
+ */
+function useAtualizacao() {
+  const [nova, setNova] = useState<Atualizacao | null>(null);
+  const ultima = useRef(0);
+  useEffect(() => {
+    const checar = () => {
+      if (Date.now() - ultima.current < INTERVALO_VERIFICACAO_MS) return;
+      ultima.current = Date.now();
+      verificarAtualizacao().then((a) => { if (a) setNova(a); }).catch(() => {});
+    };
+    checar();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') checar(); });
+    return () => sub.remove();
+  }, []);
+  const baixar = () => { if (nova) Linking.openURL(nova.url).catch(() => {}); setNova(null); };
+  const adiar = () => { if (nova) adiarAtualizacao(nova.versao); setNova(null); };
+  /** "Procurar atualização" no Perfil: ignora o "Agora não" e o intervalo. */
+  const procurar = async (): Promise<ResultadoBusca> => {
+    const u = await ultimaVersao();
+    if (!u) return 'erro';
+    if (compararVersoes(u.versao, VERSAO_APP) > 0) { setNova(u); return 'nova'; }
+    return 'atual';
+  };
+  return { nova, baixar, adiar, procurar };
+}
 
 function Shell() {
   const insets = useSafeAreaInsets();
   const [aba, setAba] = useState<Aba>('home');
   const [turmaId, setTurmaId] = useState<string | null>(null);
+  const [secaoTurma, setSecaoTurma] = useState<SecaoTurma>('aulas');
+  const atualizacao = useAtualizacao();
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   // Começa no login: ele não depende da API, então aparece de imediato. Se houver token salvo, entra direto.
@@ -132,7 +168,7 @@ function Shell() {
   };
 
   // turmas do Início são sempre do semestre atual
-  const abrirTurma = (id: string) => { setSemestre(null); setAba('turmas'); setTurmaId(id); };
+  const abrirTurma = (id: string, secao: SecaoTurma = 'aulas') => { setSemestre(null); setSecaoTurma(secao); setAba('turmas'); setTurmaId(id); };
   const ir = (a: Aba) => { setAba(a); setTurmaId(null); };
 
   // Trocar de tela volta ao topo (o ScrollView é o mesmo para todas as abas).
@@ -149,14 +185,16 @@ function Shell() {
     return () => sub.remove();
   }, [logado, aba, turmaId]);
 
-  if (!logado) return <Login aoEntrar={aoEntrar} />;
+  const aviso_ = <AvisoAtualizacao atualizacao={atualizacao.nova} onBaixar={atualizacao.baixar} onAdiar={atualizacao.adiar} />;
+  if (!logado) return <><Login aoEntrar={aoEntrar} />{aviso_}</>;
   if (erro) return (
     <View style={s.center}>
       <Text style={s.err}>{erro}</Text>
-      <Pressable onPress={() => carregar()} accessibilityRole="button" style={s.retry}><Text style={s.retryText}>Tentar de novo</Text></Pressable>
+      <Botao label="Tentar de novo" onPress={() => carregar()} style={{ marginTop: 20, alignSelf: 'center' }} />
+      {aviso_}
     </View>
   );
-  if (!dados) return <View style={s.center}><ActivityIndicator color={colors.accent} /></View>;
+  if (!dados) return <View style={s.center}><ActivityIndicator color={colors.primaryInk} />{aviso_}</View>;
 
   const semAtual = dados.aluno.semestre;
   const semMostrado = semestre ?? semAtual;
@@ -166,7 +204,7 @@ function Shell() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <ScrollView ref={rolagem} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} colors={[colors.accent]} tintColor={colors.accent} progressBackgroundColor={colors.card} />}>
+        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} colors={[colors.primary]} tintColor={colors.primaryInk} progressBackgroundColor={colors.bg} />}>
         {aviso && (
           <Entrada>
             <Pressable onPress={() => setAviso(null)} accessibilityRole="button" accessibilityLabel={`${aviso}. Toque para fechar`} style={s.aviso}>
@@ -179,18 +217,18 @@ function Shell() {
         {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
         {aba === 'turmas' && (turmaId
           ? <DetalheTurma turmas={turmasSem} tarefas={semestre ? [] : dados.tarefas} id={turmaId} detalhes={detalhesSem}
-              erroDetalhes={semestre ? erroDetSem[semestre] : null} voltar={() => setTurmaId(null)} />
-          : <ListaTurmas turmas={turmasSem} semestre={semMostrado} ehAtual={!semestre} semestreAtual={semAtual}
-              abrir={setTurmaId} trocarSemestre={abrirSeletor} voltarAoAtual={() => escolherSemestre(semAtual)} />)}
+              erroDetalhes={semestre ? erroDetSem[semestre] : erroDet} secaoInicial={secaoTurma} voltar={() => setTurmaId(null)} />
+          : <ListaTurmas turmas={turmasSem} detalhes={detalhesSem} semestre={semMostrado} ehAtual={!semestre} semestreAtual={semAtual} campus={dados.aluno.campus}
+              abrir={(id) => { setSecaoTurma('aulas'); setTurmaId(id); }} trocarSemestre={abrirSeletor} voltarAoAtual={() => escolherSemestre(semAtual)} />)}
         {aba === 'agenda' && <Agenda dados={dados} />}
-        {aba === 'notas' && <Notas dados={dados} detalhes={detalhes} />}
-        {aba === 'frequencia' && <Frequencia dados={dados} detalhes={detalhes} erro={erroDet} />}
-        {aba === 'tarefas' && <><Chip label="← Início" onPress={() => ir('home')} /><View style={{ height: 12 }} /><Tarefas dados={dados} /></>}
-        {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} />}
+        {aba === 'boletim' && <Boletim dados={dados} detalhes={detalhes} erro={erroDet} abrirTurma={abrirTurma} />}
+        {aba === 'tarefas' && <Tarefas dados={dados} voltar={() => ir('home')} abrirTurma={(id) => abrirTurma(id)} />}
+        {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} procurarAtualizacao={atualizacao.procurar} />}
         </Entrada>
       </ScrollView>
       <SeletorSemestre visivel={seletor} semestres={semestres} selecionado={semMostrado} carregando={carregandoSem} erro={erroSem}
         onEscolher={escolherSemestre} onFechar={() => setSeletor(false)} onTentar={buscarSemestres} />
+      {aviso_}
       <View style={[s.tabs, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         {ABAS.map(({ id, label, Icon }) => (
           <Aba key={id} label={label} Icon={Icon} ativa={aba === id || (id === 'home' && aba === 'tarefas')} onPress={() => ir(id)} />
@@ -201,9 +239,9 @@ function Shell() {
 }
 
 /** Item da barra de abas: o ícone da aba ativa cresce com uma mola e ganha uma pílula de fundo. */
-function Aba({ label, Icon, ativa, onPress }: { label: string; Icon: typeof IconHome; ativa: boolean; onPress: () => void }) {
-  const escala = useEscalaAtiva(ativa);
-  const cor = ativa ? colors.accent : colors.muted;
+function Aba({ label, Icon, ativa, onPress }: { label: string; Icon: typeof IconeInicio; ativa: boolean; onPress: () => void }) {
+  const escala = useEscalaAtiva(ativa, 1.06);
+  const cor = ativa ? colors.primaryInk : colors.muted;
   return (
     <Toque onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: ativa }} accessibilityLabel={label} style={s.tab} escala={0.92}>
       <Animated.View style={[s.tabIcone, ativa && s.tabIconeAtivo, { transform: [{ scale: escala }] }]}>
@@ -215,7 +253,7 @@ function Aba({ label, Icon, ativa, onPress }: { label: string; Icon: typeof Icon
 }
 
 export default function App() {
-  const [ok] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold, SpaceGrotesk_700Bold });
+  const [ok] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
   // Começa pelo tema do sistema; a escolha feita na chave do Perfil fica guardada no aparelho.
   const [escuro, setEscuro] = useState(() => { const e = Appearance.getColorScheme() === 'dark'; aplicarTema(e); return e; });
   useEffect(() => {
@@ -240,16 +278,14 @@ export default function App() {
 
 const s = themed(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: 20, paddingBottom: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  retry: { marginTop: 16, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: colors.accent, justifyContent: 'center' },
-  retryText: { fontFamily: fonts.bold, color: '#fff' },
-  aviso: { backgroundColor: colors.warnBg, borderRadius: 16, padding: 12, marginBottom: 12 },
-  avisoText: { fontFamily: fonts.body, fontSize: 13, color: colors.ink },
-  err: { fontFamily: fonts.semi, color: colors.dangerInk, textAlign: 'center', paddingHorizontal: 32, fontSize: 15, lineHeight: 22 },
-  tabs: { flexDirection: 'row', backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8, paddingHorizontal: 8 },
-  tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabLabel: { fontFamily: fonts.semi, fontSize: 11 },
-  tabIcone: { paddingHorizontal: 14, paddingVertical: 3, borderRadius: 999 },
-  tabIconeAtivo: { backgroundColor: colors.chip },
+  scroll: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 32 },
+  aviso: { backgroundColor: colors.surface, borderRadius: 14, padding: 14, marginBottom: 16, borderLeftWidth: 3, borderLeftColor: colors.amber },
+  avisoText: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, color: colors.ink },
+  err: { fontFamily: fonts.semi, color: colors.danger, textAlign: 'center', fontSize: 15, lineHeight: 22 },
+  tabs: { flexDirection: 'row', backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8, paddingHorizontal: 4 },
+  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tabLabel: { fontFamily: fonts.medium, fontSize: 12 },
+  tabIcone: { width: 56, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
+  tabIconeAtivo: { backgroundColor: colors.surface },
 }));

@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Animated, Image, KeyboardAvoidingView, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { entrar, esquecerCredenciais, lerCredenciais, salvarCredenciais, temApi } from '../data/api';
-import { Entrada, Toque, useSacudir } from '../components/anim';
-import { colors, fonts, themed, useTema } from '../theme';
+import { Entrada, useSacudir } from '../components/anim';
+import { Botao, Rotulo } from '../components/ui';
+import { IconeAlerta, IconeOlho, IconeOlhoFechado } from '../components/Icons';
+import { VERSAO_APP } from '../data/atualizacao';
+import { colors, fonts, RAIO, themed, useTema } from '../theme';
 
 export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
   const { escuro } = useTema();
@@ -47,79 +50,84 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.bg }}>
     <ScrollView contentContainerStyle={s.root} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
-      <Entrada deslocamento={20} style={s.top}>
+      <Entrada deslocamento={16} style={s.top}>
         <View style={escuro ? s.logoPlaca : undefined}>
           <Image source={require('../assets/logo-ifc.png')} style={s.logoImg} resizeMode="contain" accessibilityLabel="Logo do IFC" />
         </View>
-        <Text style={s.title}>SIGAA IFC</Text>
+        <Text style={s.title} accessibilityRole="header">SIGAA IFC</Text>
         <Text style={s.sub}>Entre com o mesmo usuário e senha do SIGAA.</Text>
       </Entrada>
 
-      <Entrada atraso={120} deslocamento={20}>
+      <Entrada atraso={100} deslocamento={16}>
       <Animated.View style={[s.form, tremor]}>
-        <Text style={s.label}>Usuário</Text>
-        <TextInput value={usuario} onChangeText={setUsuario} style={s.input} autoCapitalize="none" autoCorrect={false} maxLength={64} spellCheck={false}
-          textContentType="username" autoComplete="username" returnKeyType="next" onSubmitEditing={() => senhaRef.current?.focus()}
-          accessibilityLabel="Usuário" />
-        <Text style={s.label}>Senha</Text>
-        <View style={s.senhaRow}>
-          <TextInput ref={senhaRef} value={senha} onChangeText={setSenha} style={[s.input, { flex: 1, minWidth: 0 }]} secureTextEntry={!mostrar}
-            autoCapitalize="none" autoCorrect={false} spellCheck={false} maxLength={128} textContentType="password" autoComplete="password"
-            returnKeyType="go" onSubmitEditing={enviar} accessibilityLabel="Senha" />
-          <Pressable onPress={() => setMostrar(!mostrar)} accessibilityRole="button" accessibilityLabel={mostrar ? 'Ocultar senha' : 'Mostrar senha'} style={s.olho}>
-            <Text style={s.olhoText}>{mostrar ? 'Ocultar' : 'Mostrar'}</Text>
-          </Pressable>
+        <View style={{ gap: 6 }}>
+          <Text style={s.label}>Usuário</Text>
+          <TextInput value={usuario} onChangeText={setUsuario} style={s.input} autoCapitalize="none" autoCorrect={false} maxLength={64} spellCheck={false}
+            textContentType="username" autoComplete="username" returnKeyType="next" onSubmitEditing={() => senhaRef.current?.focus()}
+            accessibilityLabel="Usuário" placeholder="seu.usuario" placeholderTextColor={colors.muted} />
         </View>
-        <Text style={s.dica}>A senha diferencia maiúsculas de minúsculas.</Text>
+        <View style={{ gap: 6 }}>
+          <Text style={s.label}>Senha</Text>
+          <View style={s.senhaCampo}>
+            <TextInput ref={senhaRef} value={senha} onChangeText={setSenha} style={s.senhaInput} secureTextEntry={!mostrar}
+              autoCapitalize="none" autoCorrect={false} spellCheck={false} maxLength={128} textContentType="password" autoComplete="password"
+              returnKeyType="go" onSubmitEditing={enviar} accessibilityLabel="Senha" />
+            <Pressable onPress={() => setMostrar(!mostrar)} accessibilityRole="button" accessibilityLabel={mostrar ? 'Ocultar senha' : 'Mostrar senha'} style={s.olho} hitSlop={4}>
+              {mostrar ? <IconeOlhoFechado color={colors.muted} /> : <IconeOlho color={colors.muted} />}
+            </Pressable>
+          </View>
+          <Rotulo>A senha diferencia maiúsculas de minúsculas.</Rotulo>
+        </View>
 
         <Pressable onPress={() => trocarLembrar(!lembrar)} accessibilityRole="switch" accessibilityState={{ checked: lembrar }}
           accessibilityLabel="Salvar senha neste celular" style={s.lembrar}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={s.lembrarT}>Salvar senha neste celular</Text>
-            <Text style={s.dica}>Fica guardada só no cofre do aparelho, protegida pelo bloqueio de tela. Desligue para apagar.</Text>
+            <Rotulo>Fica guardada só no cofre do aparelho, protegida pelo bloqueio de tela. Desligue para apagar.</Rotulo>
           </View>
           <Switch value={lembrar} onValueChange={trocarLembrar} importantForAccessibility="no-hide-descendants"
-            trackColor={{ true: colors.accent, false: colors.muted }} thumbColor="#fff" ios_backgroundColor={colors.muted} />
+            trackColor={{ true: colors.primary, false: colors.line }} thumbColor="#fff" ios_backgroundColor={colors.line} />
         </Pressable>
 
-        {erro && <Entrada key={erro}><Text style={s.erro} accessibilityLiveRegion="polite">{erro}</Text></Entrada>}
+        {erro && (
+          <Entrada key={erro}>
+            <View style={s.erro} accessibilityLiveRegion="polite">
+              <IconeAlerta color={colors.danger} size={20} />
+              <Text style={s.erroT}>{erro}</Text>
+            </View>
+          </Entrada>
+        )}
 
-        <Toque onPress={enviar} disabled={carregando} accessibilityRole="button" style={[s.btn, carregando && { opacity: 0.7 }]}>
-          {carregando ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Entrar</Text>}
-        </Toque>
+        <Botao label="Entrar" onPress={enviar} carregando={carregando} style={{ marginTop: 4 }} />
         {!temApi() && (
           <>
-            <Toque onPress={aoEntrar} accessibilityRole="button" style={s.btnSec}><Text style={s.btnSecText}>Ver demonstração</Text></Toque>
-            <Text style={s.demo}>Modo demonstração: sem servidor configurado, o app mostra dados fictícios.</Text>
+            <Botao label="Ver demonstração" secundario onPress={aoEntrar} />
+            <Rotulo>Modo demonstração: sem servidor configurado, o app mostra dados fictícios.</Rotulo>
           </>
         )}
       </Animated.View>
       </Entrada>
+      <Rotulo style={{ textAlign: 'center' }}>App não oficial · versão {VERSAO_APP}</Rotulo>
     </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const s = themed(() => ({
-  root: { flexGrow: 1, padding: 24, justifyContent: 'center', gap: 28 },
-  top: { alignItems: 'flex-start', gap: 8 },
-  logoImg: { width: 200, height: 64, marginBottom: 8 },
-  logoPlaca: { alignSelf: 'flex-start', backgroundColor: '#fff', borderRadius: 16, padding: 10 },
-  title: { fontFamily: fonts.display, fontSize: 32, color: colors.ink },
-  sub: { fontFamily: fonts.body, fontSize: 15, color: colors.muted },
-  form: { gap: 8 },
-  label: { fontFamily: fonts.semi, fontSize: 13, color: colors.ink, marginTop: 8 },
-  input: { minHeight: 52, backgroundColor: colors.card, borderRadius: 16, paddingHorizontal: 16, fontFamily: fonts.body, fontSize: 16, color: colors.ink },
-  senhaRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  olho: { minHeight: 52, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 16, backgroundColor: colors.chip },
-  olhoText: { fontFamily: fonts.semi, fontSize: 13, color: colors.ink },
-  dica: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
-  lembrar: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderRadius: 16, padding: 14, marginTop: 8, minHeight: 56 },
-  lembrarT: { fontFamily: fonts.semi, fontSize: 14, color: colors.ink },
-  erro: { fontFamily: fonts.semi, fontSize: 14, color: colors.dangerInk, backgroundColor: colors.dangerBg, borderRadius: 12, padding: 12, overflow: 'hidden' },
-  btn: { minHeight: 56, borderRadius: 18, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  btnSec: { minHeight: 52, borderRadius: 18, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  btnSecText: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
-  btnText: { fontFamily: fonts.bold, fontSize: 16, color: '#fff' },
-  demo: { fontFamily: fonts.body, fontSize: 12, color: colors.muted, marginTop: 8 },
+  root: { flexGrow: 1, paddingHorizontal: 24, paddingVertical: 32, justifyContent: 'center', gap: 32 },
+  top: { alignItems: 'flex-start', gap: 6 },
+  logoImg: { width: 180, height: 58, marginBottom: 12 },
+  logoPlaca: { alignSelf: 'flex-start', backgroundColor: '#fff', borderRadius: RAIO, padding: 10 },
+  title: { fontFamily: fonts.bold, fontSize: 32, letterSpacing: -0.4, color: colors.ink },
+  sub: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22, color: colors.muted },
+  form: { gap: 18 },
+  label: { fontFamily: fonts.semi, fontSize: 14, color: colors.ink },
+  input: { minHeight: 52, backgroundColor: colors.surface, borderRadius: RAIO, paddingHorizontal: 16, fontFamily: fonts.medium, fontSize: 16, color: colors.ink },
+  senhaCampo: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: RAIO },
+  senhaInput: { flex: 1, minWidth: 0, minHeight: 52, paddingHorizontal: 16, fontFamily: fonts.medium, fontSize: 16, color: colors.ink },
+  olho: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
+  lembrar: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 4 },
+  lembrarT: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
+  erro: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.dangerBg, borderRadius: RAIO, padding: 14 },
+  erroT: { flex: 1, fontFamily: fonts.semi, fontSize: 14, lineHeight: 20, color: colors.danger },
 }));

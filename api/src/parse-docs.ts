@@ -64,21 +64,35 @@ export function parsePrograma(html: string): Programa {
 }
 
 /**
- * Relatórios do SIGAA (comprovante etc.) viram HTML autônomo para o app imprimir em PDF no aparelho:
- * sem scripts, formulários, imagens, links ou referências externas.
- */
-/**
- * CSS sem nada que busque recurso de fora (imagens, fontes, outras folhas de estilo).
+ * CSS de atributo style="" sem nada que busque recurso de fora (imagens, fontes, outras folhas de estilo).
  * Os escapes de CSS são decodificados antes ("u\72l(" é "url("): senão o url( passaria pelas regex.
  */
 const semEscapes = (css: string) => css
   .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h: string) => { const n = parseInt(h, 16); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ''; })
   .replace(/\\([\s\S])/g, '$1').replace(/\\/g, '');
-const semRecursos = (css: string) => semEscapes(css).replace(/@import[^;]*;?/gi, '').replace(/url\s*\([^)]*\)/gi, 'none').replace(/expression\s*\(/gi, '(');
+const semRecursos = (css: string) => semEscapes(css)
+  .replace(/@import[^;]*;?/gi, '')
+  .replace(/url\s*\([^)]*\)/gi, 'none')
+  // image-set("a.png" 1x) e src("a.png") carregam imagem sem url(): viram uma função inválida, que o navegador ignora
+  .replace(/(?:-webkit-)?image-set\s*\(/gi, 'x-(').replace(/\bsrc\s*\(/gi, 'x-(')
+  .replace(/expression\s*\(/gi, '(');
 
+/** Política do documento gerado: nada de script, nada de rede; só os estilos que vêm dentro dele. */
+export const CSP_RELATORIO = "default-src 'none'; style-src 'unsafe-inline'";
+
+/**
+ * Relatórios do SIGAA (comprovante etc.) viram HTML autônomo para o app imprimir em PDF no aparelho:
+ * sem scripts, formulários, imagens, links ou referências externas.
+ *
+ * As folhas de estilo do SIGAA (<style>) são descartadas e trocadas por uma fixa nossa: texto de <style> é cru
+ * (o HTML dentro dele não passa pelos filtros) e devolvê-lo numa <style> nova abre caminho para fechar a tag e
+ * injetar HTML. Os estilos de atributo (style="") continuam, filtrados. Além disso o documento leva uma CSP que
+ * proíbe script e rede, como segunda barreira no visualizador do aparelho.
+ */
 export function sanitizarRelatorio(html: string): string {
   const $ = cheerio.load(html);
-  $('script, link, iframe, frame, object, embed, form, noscript, base, meta, img, svg, video, audio, input, button, select, textarea').remove();
+  // "style" inclui também <style> dentro de <svg>/<math>
+  $('style, script, link, iframe, frame, object, embed, form, noscript, base, meta, img, svg, math, video, audio, input, button, select, textarea, template').remove();
   $('*').each((_, e) => {
     const el = $(e);
     for (const nome of Object.keys((e as unknown as { attribs: Record<string, string> }).attribs ?? {})) {
@@ -88,8 +102,17 @@ export function sanitizarRelatorio(html: string): string {
     const estilo = el.attr('style');
     if (estilo) el.attr('style', semRecursos(estilo));
   });
-  const estilos = $('style').map((_, s) => semRecursos($(s).text())).get().join('\n').replace(/<\/style/gi, '');
-  $('style').remove();
   const corpo = ($('#conteudo').length ? $('#conteudo') : $('body')).html() ?? '';
-  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:12px;color:#000}table{border-collapse:collapse;width:100%}${estilos}</style></head><body>${corpo}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP_RELATORIO}"><style>${ESTILO_RELATORIO}</style></head><body>${corpo}</body></html>`;
 }
+
+/** Folha fixa (nada vem do SIGAA): aparência parecida com a do relatório original. */
+const ESTILO_RELATORIO = [
+  'body{font-family:Arial,sans-serif;font-size:12px;color:#000;margin:16px}',
+  'table{border-collapse:collapse;width:100%;margin:6px 0}',
+  'th,td{padding:3px 5px;text-align:left;vertical-align:top}',
+  'th{font-weight:bold}',
+  'table.listagem th,table.listagem td,table.formulario th,table.formulario td{border:1px solid #999}',
+  'caption,h1,h2,h3,h4{font-weight:bold;margin:8px 0 4px}',
+  'h2{font-size:15px}h3{font-size:13px}h4{font-size:12px}',
+].join('');
