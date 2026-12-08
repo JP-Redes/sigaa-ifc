@@ -29,5 +29,8 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "minimatch": "^11.0.8"
+  }
 }
