@@ -30,6 +30,10 @@ export const mock: Dados = {
     { id: 't4', turmaId: 'scr', turma: 'Programação de Scripts', tipo: 'Avaliação', nome: 'Avaliação 03', prazo: '03/12' },
     { id: 't5', turmaId: 'web', turma: 'Desenvolvimento Web I', tipo: 'Avaliação', nome: 'Avaliação 02', prazo: '04/12' },
   ],
+  encerradas: [
+    { id: 'gestao-de-projetos-2026-2', nome: 'Gestão de Projetos', codigo: '2N56 · 5N56', dias: 'Seg e Qui noite', diaSemana: 'Seg', local: '', periodo: '03/08 – 14/11', cor: '#55655B', encerrada: true,
+      notas: { u1: '8,5', u2: '9,0', rec: '', resultado: '8,8', faltas: '4', situacao: 'APROVADO' } },
+  ],
   historico: [
     { semestre: '2026.1', disciplinas: [{ codigo: 'RCC1712', nome: 'Administração de Sistemas Operacionais', u1: '9,2', u2: '9,2', rec: '', resultado: '9,2', faltas: '8', situacao: 'APROVADO' }] },
   ],
@@ -37,6 +41,9 @@ export const mock: Dados = {
 
 const dias = (...f: [string, number][]) => f.map(([data, faltas]) => ({ data, situacao: faltas ? `${faltas} Falta(s)` : 'Presente', faltas }));
 export const mockDetalhes: DetalheTurma[] = [
+  { turmaId: 'gestao-de-projetos-2026-2', professores: ['ANA PAULA MARTINS'], andamento: { ministradas: '36', total: '36', pct: '100' }, avaliacoes: { av1: '8,5', av2: '9,0', av3: '', nota: '8,8', reposicao: '' },
+    topicos: [{ titulo: 'Encerramento e entrega final', inicio: '14/11', fim: '14/11', itens: [{ titulo: 'Modelo_relatorio_final.pdf', tipo: 'arquivo', arquivo: 'C1B2C3D4E5F60001' }] }],
+    frequencia: { presencas: '32', aulasRegistradas: '36', pctRegistradas: '89', aulasCH: '36', pctCH: '89', dias: dias(['04/08', 0], ['22/09', 4]) } },
   { turmaId: 'iot', professores: ['CARLOS ALMEIDA ROCHA'], andamento: { ministradas: '60', total: '72', pct: '83' }, avaliacoes: { av1: '9,5', av2: '', av3: '', nota: '', reposicao: '' },
     frequencia: { presencas: '56', aulasRegistradas: '60', pctRegistradas: '93', aulasCH: '72', pctCH: '78', dias: dias(['03/08', 0], ['10/08', 4]) } },
   { turmaId: 'cab', professores: ['PROFESSOR EXEMPLO DA SILVA'],
@@ -90,7 +97,7 @@ const nota = (u1: string, u2: string, resultado: string, faltas: string) => ({ u
 export const mockSemestres: import('./types').Semestres = {
   atual: mock.aluno.semestre,
   semestres: [
-    { semestre: mock.aluno.semestre, turmas: mock.turmas },
+    { semestre: mock.aluno.semestre, turmas: [...mock.turmas, ...(mock.encerradas ?? [])] },
     { semestre: '2026.1', turmas: [
       { id: 'administracao-de-sistemas-operacionais-2026-1', nome: 'Administração de Sistemas Operacionais', codigo: '5N1234', dias: 'Qui noite', diaSemana: 'Qui', local: '', periodo: '23/02 – 03/07', cor: '#0E7C86', notas: nota('9,2', '9,2', '9,2', '8') },
       { id: 'banco-de-dados-2026-1', nome: 'Banco de Dados', codigo: '4N1234 · 7N4', dias: 'Qua e Sáb noite', diaSemana: 'Qua', local: '', periodo: '19/02 – 29/05', cor: '#17713D', notas: nota('8,0', '9,5', '8,8', '4') },

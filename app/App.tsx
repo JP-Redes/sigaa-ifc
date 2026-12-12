@@ -198,7 +198,8 @@ function Shell() {
 
   const semAtual = dados.aluno.semestre;
   const semMostrado = semestre ?? semAtual;
-  const turmasSem = semestre ? semestres?.semestres.find((x) => x.semestre === semestre)?.turmas ?? [] : dados.turmas;
+  // do semestre atual: as em andamento (portal) e, por último, as que já encerraram
+  const turmasSem = semestre ? semestres?.semestres.find((x) => x.semestre === semestre)?.turmas ?? [] : [...dados.turmas, ...(dados.encerradas ?? [])];
   const detalhesSem = semestre ? detSem[semestre] ?? null : detalhes;
 
   return (
