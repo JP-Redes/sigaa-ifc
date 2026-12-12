@@ -39,7 +39,7 @@ Daqui em diante o próprio app avisa quando sai uma versão nova e leva direto a
 | | |
 |---|---|
 | **Início** | Linha do tempo das aulas de hoje com a aula atual em destaque, próximas atividades com prazo, média de conclusão e o último aviso dos professores. |
-| **Turmas** | Lista do semestre com a presença de cada turma. Dentro da turma: aulas publicadas com o texto do professor, materiais para **abrir** ou **baixar** (PDF, vídeo, link), tarefas com prazo, notas, frequência e plano de ensino. Semestres anteriores ficam disponíveis para consulta. |
+| **Turmas** | Lista do semestre com a presença de cada turma. Dentro da turma: aulas publicadas com o texto do professor, materiais para **abrir** ou **baixar** (PDF, vídeo, link), tarefas com prazo, notas, frequência e plano de ensino. Matérias que terminam antes das outras continuam na lista, em **Encerradas**. Semestres anteriores ficam disponíveis para consulta. |
 | **Agenda** | Semana com as aulas, os prazos do SIGAA e marcações próprias (provas, trabalhos, lembretes), guardadas só no celular. |
 | **Boletim** | Notas (AV1–AV3, unidades e semestres anteriores com a situação) e frequência por turma, com o mínimo de 75% marcado e o limite estimado de faltas. |
 | **Perfil** | Progresso do curso, MC e IRA, emissão de **declaração de vínculo**, **atestado de frequência** e **comprovante de matrícula** em PDF, e tema escuro. |
