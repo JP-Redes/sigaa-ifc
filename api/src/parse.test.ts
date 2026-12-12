@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo, titulo, turmasDoPortal } from './parse.js';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseHorario, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, idArquivo, titulo, turmasDoPortal, turmasEncerradas } from './parse.js';
 
 // Turmas e avisos seguem o HTML real do portal (trecho verificado); as atividades seguem o HTML real (#avaliacao-portal).
 const portal = `<body>Semestre atual: 2026.2
@@ -220,6 +220,22 @@ test('turmas anteriores: agrupa por semestre, monta ids estáveis, guarda o link
   assert.equal(l[2].turma.notas, undefined);
   assert.match(l[1].onclick ?? '', /'frontEndIdTurma':'B2'/);
   assert.equal(l[2].turma.cor !== l[1].turma.cor, true);
+});
+
+test('turmas encerradas: as do semestre atual que saíram do portal, sem repetir as em andamento', () => {
+  const t = (nome: string) => ({ id: nome, nome, codigo: '', dias: '', diaSemana: 'Seg' as const, local: '', periodo: '', cor: '' });
+  const lista = [
+    { semestre: '2026.2', componente: 'A', turma: t('Cabeamento Estruturado') },
+    { semestre: '2026.2', componente: 'B', turma: { ...t('Serviços de Redes'), periodo: '03/08 – 14/11' } },
+    { semestre: '2026.1', componente: 'C', turma: t('Banco de Dados') },
+  ];
+  const portal = [t('CABEAMENTO ESTRUTURADO'), t('Desenvolvimento Web I')];
+  const r = turmasEncerradas(portal, lista, '2026.2');
+  assert.deepEqual(r.map((x) => x.turma.nome), ['Serviços de Redes'], 'em andamento (mesmo com caixa diferente) e de outro semestre ficam de fora');
+  assert.equal(r[0].turma.encerrada, true);
+  assert.equal(r[0].turma.periodo, '03/08 – 14/11');
+  assert.equal((lista[1].turma as { encerrada?: boolean }).encerrada, undefined, 'não altera a lista original (cache da sessão)');
+  assert.deepEqual(turmasEncerradas(portal, lista, ''), [], 'sem semestre atual: nada');
 });
 
 test('conteúdo da turma: página enorme (milhares de tópicos e links) é lida em tempo linear e com limite', () => {
