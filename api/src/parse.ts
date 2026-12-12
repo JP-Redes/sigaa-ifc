@@ -236,6 +236,19 @@ export function parseTurmasAnteriores(html: string, historico: Periodo[] = []): 
   return out;
 }
 
+/**
+ * Turmas do semestre atual que já encerraram: o SIGAA tira a turma do portal assim que ela acaba (mesmo com
+ * outras matérias ainda correndo) e ela só continua em "Ver turmas anteriores". Lá também aparecem as turmas
+ * ainda em andamento, então fica de fora tudo o que o portal ainda mostra (comparado pelo nome).
+ */
+export function turmasEncerradas(portal: Turma[], lista: TurmaListada[], semestre: string): TurmaListada[] {
+  if (!semestre) return [];
+  const ativas = new Set(portal.map((t) => chave(t.nome)));
+  return lista
+    .filter((x) => x.semestre === semestre && !ativas.has(chave(x.turma.nome)))
+    .map((x) => ({ ...x, turma: { ...x.turma, encerrada: true } }));
+}
+
 /** "Mapa de Frequências" da turma virtual. */
 export function parseFrequencia(html: string): Frequencia | null {
   const $ = cheerio.load(html);
