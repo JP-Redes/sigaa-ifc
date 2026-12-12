@@ -6,6 +6,8 @@ export type Turma = {
   local: string; periodo: string; cor: string;
   aviso?: { data: string; texto: string };
   notas?: Notas;
+  /** Turma do semestre atual que já terminou: só consulta. */
+  encerrada?: boolean;
 };
 export type Tarefa = { id: string; turmaId: string; turma: string; tipo: string; nome: string; prazo: string };
 export type Aluno = {
@@ -15,7 +17,11 @@ export type Aluno = {
 };
 export type Disciplina = { codigo: string; nome: string } & Notas;
 export type Periodo = { semestre: string; disciplinas: Disciplina[] };
-export type Dados = { aluno: Aluno; turmas: Turma[]; tarefas: Tarefa[]; historico: Periodo[] };
+export type Dados = {
+  aluno: Aluno; turmas: Turma[]; tarefas: Tarefa[]; historico: Periodo[];
+  /** Turmas do semestre atual que já encerraram (saíram do portal do SIGAA). APIs antigas não mandam. */
+  encerradas?: Turma[];
+};
 /** GET /semestres: o semestre atual e as turmas de cada semestre (do mais recente para o mais antigo). */
 export type Semestres = { atual: string; semestres: { semestre: string; turmas: Turma[] }[] };
 

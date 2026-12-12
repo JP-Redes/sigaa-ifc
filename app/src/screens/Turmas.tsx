@@ -7,7 +7,7 @@ import { PlanoPrograma } from '../components/PlanoPrograma';
 import { Visualizador } from '../components/Visualizador';
 import { abrir as abrirItem, baixar, compartilhar, Visual } from '../data/arquivos';
 import { DetalheTurma as DetTurma, ItemTopico, Tarefa, Turma } from '../data/types';
-import { colors, fonts, tabular, themed } from '../theme';
+import { colors, fonts, RAIO, tabular, themed } from '../theme';
 import { faltasTxt, frase, limiteFaltas, pctPresenca, totalFaltas } from './Boletim';
 
 const TIPO_ITEM: Record<ItemTopico['tipo'], string> = { arquivo: 'Arquivo', video: 'Vídeo', link: 'Link externo', tarefa: 'Tarefa', outro: 'Material' };
@@ -17,7 +17,40 @@ type PropsLista = {
   abrir: (id: string) => void; trocarSemestre: () => void; voltarAoAtual: () => void;
 };
 
+/** "03/08 – 14/11" -> "14/11" (o fim do período da turma). */
+export const fimPeriodo = (t: Turma) => t.periodo.split('–')[1]?.trim() ?? '';
+const encerrouTxt = (t: Turma) => (fimPeriodo(t) ? `Encerrada em ${fimPeriodo(t)}` : 'Encerrada');
+
 export function ListaTurmas({ turmas, detalhes, semestre, ehAtual, semestreAtual, campus, abrir, trocarSemestre, voltarAoAtual }: PropsLista) {
+  const andamento = turmas.filter((t) => !t.encerrada);
+  const encerradas = turmas.filter((t) => t.encerrada);
+  const resumo = encerradas.length
+    ? `${andamento.length} em andamento · ${encerradas.length} ${encerradas.length === 1 ? 'encerrada' : 'encerradas'}`
+    : `${turmas.length} ${turmas.length === 1 ? 'turma' : 'turmas'} neste semestre`;
+  const linha = (t: Turma, i: number) => {
+    const d = detalhes?.find((x) => x.turmaId === t.id);
+    const pct = pctPresenca(d);
+    const sub = t.encerrada ? [encerrouTxt(t), t.notas?.situacao && frase(t.notas.situacao)] : [t.dias, t.local];
+    return (
+      <Entrada key={t.id} atraso={cascata(i)}>
+        <Linha onPress={() => abrir(t.id)} rotuloA11y={`${t.nome}${t.encerrada ? `, ${encerrouTxt(t).toLowerCase()}` : ''}${d?.frequencia ? `, ${d.frequencia.pctCH}% de presença` : ''}`} style={{ paddingVertical: 16 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Rotulo numberOfLines={1}>{t.codigo}</Rotulo>
+            <Text style={[s.nome, t.encerrada && { color: colors.muted }]}>{t.nome}</Text>
+            <Rotulo>{sub.filter(Boolean).join(' · ')}</Rotulo>
+            {!!d?.frequencia && <BarraPresenca pct={pct} style={{ marginTop: 12 }} />}
+          </View>
+          {!!d?.frequencia && (
+            <View style={{ alignItems: 'flex-end', minWidth: 60 }}>
+              <Text style={[s.pct, pct > 0 && pct < 75 && { color: colors.danger }]}>{d.frequencia.pctCH}%</Text>
+              <Rotulo>presença</Rotulo>
+            </View>
+          )}
+          <IconeCaretDir color={colors.muted} size={18} />
+        </Linha>
+      </Entrada>
+    );
+  };
   return (
     <View style={{ gap: 20 }}>
       <View style={{ gap: 4 }}>
@@ -25,7 +58,7 @@ export function ListaTurmas({ turmas, detalhes, semestre, ehAtual, semestreAtual
           <Titulo>Turmas</Titulo>
           <Chip label={semestre} seta onPress={trocarSemestre} rotuloA11y={`Semestre ${semestre}. Toque para escolher outro semestre`} />
         </View>
-        <Rotulo>{turmas.length} {turmas.length === 1 ? 'turma' : 'turmas'} neste semestre{campus ? ` · ${campus}` : ''}</Rotulo>
+        <Rotulo>{resumo}{campus ? ` · ${campus}` : ''}</Rotulo>
       </View>
       {!ehAtual && (
         <Grupo>
@@ -36,32 +69,11 @@ export function ListaTurmas({ turmas, detalhes, semestre, ehAtual, semestreAtual
         </Grupo>
       )}
       {!turmas.length && <Vazio texto="Nenhuma turma neste semestre." />}
-      {turmas.length > 0 && (
-        <Grupo>
-          {turmas.map((t, i) => {
-            const d = detalhes?.find((x) => x.turmaId === t.id);
-            const pct = pctPresenca(d);
-            return (
-              <Entrada key={t.id} atraso={cascata(i)}>
-                <Linha onPress={() => abrir(t.id)} rotuloA11y={`${t.nome}${d?.frequencia ? `, ${d.frequencia.pctCH}% de presença` : ''}`} style={{ paddingVertical: 16 }}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Rotulo numberOfLines={1}>{t.codigo}</Rotulo>
-                    <Text style={s.nome}>{t.nome}</Text>
-                    <Rotulo>{[t.dias, t.local].filter(Boolean).join(' · ')}</Rotulo>
-                    {!!d?.frequencia && <BarraPresenca pct={pct} style={{ marginTop: 12 }} />}
-                  </View>
-                  {!!d?.frequencia && (
-                    <View style={{ alignItems: 'flex-end', minWidth: 60 }}>
-                      <Text style={[s.pct, pct > 0 && pct < 75 && { color: colors.danger }]}>{d.frequencia.pctCH}%</Text>
-                      <Rotulo>presença</Rotulo>
-                    </View>
-                  )}
-                  <IconeCaretDir color={colors.muted} size={18} />
-                </Linha>
-              </Entrada>
-            );
-          })}
-        </Grupo>
+      {andamento.length > 0 && <Grupo>{andamento.map(linha)}</Grupo>}
+      {encerradas.length > 0 && (
+        <Secao titulo="Encerradas">
+          <Grupo>{encerradas.map((t, i) => linha(t, andamento.length + i))}</Grupo>
+        </Secao>
       )}
       {detalhes && turmas.length > 0 && <Rotulo style={{ paddingHorizontal: 4 }}>A barra mostra a presença. O traço marca o mínimo de 75%.</Rotulo>}
     </View>
@@ -100,6 +112,12 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
         <Rotulo>{t.codigo}</Rotulo>
         <Text style={s.titulo}>{t.nome}</Text>
         <Text style={s.meta}>{[t.dias, t.local].filter(Boolean).join(' · ')}</Text>
+        {t.encerrada && (
+          <View style={s.encerrada} accessibilityRole="text">
+            <Text style={s.encerradaT}>{encerrouTxt(t)}</Text>
+            <Text style={s.encerradaD}>Esta matéria terminou antes das outras e saiu da lista do SIGAA. Materiais, notas e frequência continuam aqui para consulta.</Text>
+          </View>
+        )}
         {(det?.professores ?? []).map((p) => (
           <View key={p} style={s.prof}>
             <Iniciais nome={p} tamanho={40} />
@@ -256,6 +274,9 @@ function NotasFrequencia({ turma: t, det, carregando, erro }: { turma: Turma; de
 const s = themed(() => ({
   cab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   faixa: { padding: 16, gap: 12 },
+  encerrada: { marginTop: 10, padding: 14, gap: 4, borderRadius: RAIO, backgroundColor: colors.surface },
+  encerradaT: { fontFamily: fonts.bold, fontSize: 14, color: colors.ink },
+  encerradaD: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, color: colors.muted },
   faixaT: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.ink },
   nome: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
   pct: { fontFamily: fonts.display, fontSize: 22, color: colors.ink, ...tabular },

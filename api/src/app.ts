@@ -7,7 +7,7 @@ import { EmAndamento, ErroHttp, Limites, Sessoes, Tentativas, Vagas, hmac, usuar
 import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
 import { parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 import { chaveFoto, fotoEmCache, reduzirFoto } from './foto.js';
-import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, TurmaListada } from './parse.js';
+import { parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, TurmaListada, turmasEncerradas } from './parse.js';
 import { Dados, DetalheTurma, SecaoTurma, Semestres, Turma, TurmaExtras } from './types.js';
 
 type Sessao = {
@@ -185,13 +185,20 @@ export async function criarApp() {
     return { token };
   });
 
-  async function montarDados(s: Sessao): Promise<Dados> {
+  async function montarDados(s: Sessao, novo = false): Promise<Dados> {
     const portal = await s.client.portalDiscente();
     let historico: ReturnType<typeof parseNotas> = [];
     try { historico = parseNotas(await s.client.notasHtml(portal)); }
     catch (e) { app.log.warn({ msg: 'notas indisponíveis', erro: (e as Error).message }); }
     const dados = parsePortal(portal, historico);
     s.cache = { dados, at: Date.now() };
+    // Matéria que acabou antes das outras some do portal; ela continua em "Ver turmas anteriores".
+    // Opcional: se a página falhar, o app segue com as turmas em andamento.
+    try {
+      if (novo) s.turmas = undefined;
+      const encerradas = turmasEncerradas(dados.turmas, await listarTurmas(s), dados.aluno.semestre).map((x) => x.turma);
+      if (encerradas.length) dados.encerradas = encerradas;
+    } catch (e) { app.log.warn({ msg: 'turmas encerradas indisponíveis', erro: (e as Error).message }); }
     return dados;
   }
   /** Turmas e dados do aluno: usa o que já está na sessão (mesmo antigo) e só busca no SIGAA se não houver nada. */
@@ -215,7 +222,7 @@ export async function criarApp() {
       if (!grupos.has(x.semestre)) grupos.set(x.semestre, []);
       grupos.get(x.semestre)!.push(x.turma);
     }
-    if (atual) grupos.set(atual, d.turmas);
+    if (atual) grupos.set(atual, [...d.turmas, ...(d.encerradas ?? [])]);
     const semestres = [...grupos.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([semestre, turmas]) => ({ semestre, turmas }));
     return { atual, semestres };
   }
@@ -233,7 +240,8 @@ export async function criarApp() {
     const d = await base(s);
     const atual = d.turmas.find((t) => t.id === id);
     if (atual) return refAtual(s, atual);
-    const antiga = (await listarTurmas(s)).find((x) => x.turma.id === id && x.semestre !== d.aluno.semestre);
+    // de semestres anteriores e, do atual, só as encerradas (as em andamento abrem pelo portal, acima)
+    const antiga = (await listarTurmas(s)).find((x) => x.turma.id === id && (x.semestre !== d.aluno.semestre || d.encerradas?.some((t) => t.id === id)));
     if (!antiga) return undefined;
     return {
       turma: antiga.turma,
@@ -247,7 +255,7 @@ export async function criarApp() {
   }
   /** Id de turma que esta sessão já sabe que é do aluno (para responder do cache sem entrar na fila). */
   const turmaConhecida = (s: Sessao, id: string) =>
-    !!s.cache?.dados.turmas.some((t) => t.id === id) || !!s.turmas?.dados.some((x) => x.turma.id === id);
+    !!s.cache?.dados.turmas.some((t) => t.id === id) || !!s.cache?.dados.encerradas?.some((t) => t.id === id) || !!s.turmas?.dados.some((x) => x.turma.id === id);
 
   /** `?novo=1` (puxar para atualizar no app) ignora o cache; os limites por sessão continuam valendo. */
   const forcar = (q: unknown) => (q as { novo?: string } | undefined)?.novo === '1';
@@ -257,7 +265,7 @@ export async function criarApp() {
     limite(s, 'me', 30, MIN);
     if (!forcar(req.query) && s.cache && Date.now() - s.cache.at < CACHE) return s.cache.dados;
     // requisições simultâneas compartilham a mesma busca, em vez de enfileirar várias
-    s.emVoo.me ??= serial(s, () => montarDados(s)).finally(() => { s.emVoo.me = undefined; });
+    s.emVoo.me ??= serial(s, () => montarDados(s, forcar(req.query))).finally(() => { s.emVoo.me = undefined; });
     return s.emVoo.me;
   });
 
@@ -342,8 +350,9 @@ export async function criarApp() {
 
     if (!forcar(req.query) && s.det && Date.now() - s.det.at < CACHE_DET) return s.det.dados;
     s.emVoo.det ??= serial(s, async () => {
-      const turmas = (await base(s)).turmas;
-      return detalhesDe(s, turmas.map((t) => refAtual(s, t)));
+      const d = await base(s);
+      const encerradas = (await Promise.all((d.encerradas ?? []).map((t) => acharTurma(s, t.id)))).filter((r): r is RefTurma => !!r);
+      return detalhesDe(s, [...d.turmas.map((t) => refAtual(s, t)), ...encerradas]);
     }).then((d) => { s.det = { dados: d, at: Date.now() }; return d; }).finally(() => { s.emVoo.det = undefined; });
     return s.emVoo.det;
   });

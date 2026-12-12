@@ -15,6 +15,8 @@ export const pctPresenca = (d?: DetalheTurma) => num(d?.frequencia?.pctCH);
 /** "APROVADO POR NOTA" -> "Aprovado por nota" */
 export const frase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '—');
 export const faltasTxt = (n: number) => `${n} ${n === 1 ? 'falta' : 'faltas'}`;
+/** Turmas do semestre atual: as em andamento e, depois, as que já encerraram. */
+const doSemestre = (d: Dados) => [...d.turmas, ...(d.encerradas ?? [])];
 
 type Aba = 'notas' | 'frequencia';
 type Props = { dados: Dados; detalhes: DetalheTurma[] | null; erro: string | null; abrirTurma: (id: string, secao?: 'notas') => void };
@@ -45,8 +47,8 @@ function Notas({ dados, detalhes }: { dados: Dados; detalhes: DetalheTurma[] | n
       </View>
 
       <Secao titulo={dados.aluno.semestre}>
-        {!dados.turmas.length && <Vazio texto="Nenhuma turma neste semestre." />}
-        {dados.turmas.map((t, i) => {
+        {!doSemestre(dados).length && <Vazio texto="Nenhuma turma neste semestre." />}
+        {doSemestre(dados).map((t, i) => {
           const d = detalhes?.find((x) => x.turmaId === t.id);
           const a = d?.avaliacoes;
           const faltas = d?.frequencia ? totalFaltas(d) : num(t.notas?.faltas);
@@ -56,7 +58,7 @@ function Notas({ dados, detalhes }: { dados: Dados; detalhes: DetalheTurma[] | n
                 <View style={s.cartao}>
                   <View style={s.topo}>
                     <Rotulo style={{ flex: 1 }} numberOfLines={1}>{t.codigo}</Rotulo>
-                    <Rotulo>{faltasTxt(faltas)}</Rotulo>
+                    <Rotulo>{t.encerrada ? `Encerrada · ${faltasTxt(faltas)}` : faltasTxt(faltas)}</Rotulo>
                   </View>
                   <Text style={s.nome}>{t.nome}</Text>
                   <View style={s.grade}>
@@ -103,7 +105,7 @@ function Presenca({ dados, detalhes, erro, abrirTurma }: Omit<Props, 'dados'> & 
   return (
     <View style={{ gap: 12 }}>
       <Grupo>
-        {dados.turmas.map((t) => {
+        {doSemestre(dados).map((t) => {
           const d = detalhes.find((x) => x.turmaId === t.id);
           const pct = pctPresenca(d);
           const risco = pct > 0 && pct < 75;
@@ -112,7 +114,7 @@ function Presenca({ dados, detalhes, erro, abrirTurma }: Omit<Props, 'dados'> & 
             <Linha key={t.id} onPress={() => abrirTurma(t.id, 'notas')} rotuloA11y={`${t.nome}, ${d?.frequencia ? `${d.frequencia.pctCH}% de presença` : 'sem frequência'}`}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={s.nomeLista}>{t.nome}</Text>
-                <Rotulo>{faltasTxt(totalFaltas(d))}{lim ? ` · limite ${lim}` : ''}</Rotulo>
+                <Rotulo>{t.encerrada ? 'Encerrada · ' : ''}{faltasTxt(totalFaltas(d))}{lim && !t.encerrada ? ` · limite ${lim}` : ''}</Rotulo>
                 <BarraPresenca pct={pct} style={{ marginTop: 8 }} />
               </View>
               <View style={{ alignItems: 'flex-end', minWidth: 60 }}>
