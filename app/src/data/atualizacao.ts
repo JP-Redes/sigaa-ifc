@@ -13,6 +13,7 @@ export const VERSAO_APP: string = require('../../app.json').expo.version;
 const REPO = (process.env.EXPO_PUBLIC_REPO ?? 'JP-Redes/sigaa-ifc').trim();
 const BASE = `https://github.com/${REPO}/releases`;
 const CHAVE_ADIADA = 'atualizacao_adiada';
+const CHAVE_VISTA = 'novidades_vistas';
 /** "Agora não" esconde o aviso daquela versão por um dia. */
 const ADIAR_MS = 24 * 60 * 60 * 1000;
 /** Ao voltar para o app, verifica de novo só depois disto. */
@@ -41,6 +42,39 @@ async function buscar(url: string, limiteMs = 10_000): Promise<Response> {
   try { return await fetch(url, { signal: ctl.signal, headers: { accept: 'application/json, text/html' } }); } finally { clearTimeout(t); }
 }
 
+/** Até 6 novidades de até 300 caracteres ("**trecho**" vira negrito no app). */
+const lerNotas = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string' && !!n.trim()).map((n) => n.trim().slice(0, 300)).slice(0, 6) : [];
+
+/** Página da Release de uma versão (só deste repositório). */
+export const paginaDaVersao = (versao: string) => `${BASE}/tag/v${versao}`;
+
+/** Novidades de uma versão, pelo versao.json publicado na Release dela. null: sem internet ou release sem o arquivo. */
+export async function notasDaVersao(versao: string): Promise<string[] | null> {
+  if (!VERSAO.test(versao)) return null;
+  try {
+    const res = await buscar(`${BASE}/download/v${versao}/versao.json`);
+    if (!res.ok) return null;
+    return lerNotas(((await res.json()) as { notas?: unknown }).notas);
+  } catch { return null; }
+}
+
+/**
+ * Depois de atualizar, mostra uma vez o que mudou: devolve as novidades desta versão se o aluno ainda não as viu.
+ * A versão só é marcada como vista quando o aviso fecha (marcarNovidadesVistas).
+ */
+export async function novidadesNaoVistas(): Promise<string[] | null> {
+  const vista = await SecureStore.getItemAsync(CHAVE_VISTA).catch(() => null);
+  if (vista === VERSAO_APP) return null;
+  const notas = await notasDaVersao(VERSAO_APP);
+  if (notas && !notas.length) await marcarNovidadesVistas(); // versão sem novidades: não pergunta de novo
+  return notas?.length ? notas : null;
+}
+
+export async function marcarNovidadesVistas() {
+  await SecureStore.setItemAsync(CHAVE_VISTA, VERSAO_APP).catch(() => {});
+}
+
 /** Última versão publicada, ou null se não deu para saber (sem internet, release sem versao.json…). */
 export async function ultimaVersao(): Promise<Atualizacao | null> {
   try {
@@ -49,8 +83,7 @@ export async function ultimaVersao(): Promise<Atualizacao | null> {
       const j = (await res.json()) as { versao?: unknown; apk?: unknown; notas?: unknown };
       const versao = typeof j.versao === 'string' ? j.versao.replace(/^v/i, '') : '';
       if (VERSAO.test(versao)) {
-        const notas = Array.isArray(j.notas) ? j.notas.filter((n): n is string => typeof n === 'string').map((n) => n.slice(0, 140)).slice(0, 4) : [];
-        return { versao, url: linkConfiavel(j.apk) ? j.apk : `${BASE}/tag/v${versao}`, notas };
+        return { versao, url: linkConfiavel(j.apk) ? j.apk : `${BASE}/tag/v${versao}`, notas: lerNotas(j.notas) };
       }
     }
   } catch { /* tenta o outro jeito */ }

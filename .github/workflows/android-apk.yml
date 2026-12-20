@@ -128,13 +128,22 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
       - name: versao.json (o app consulta para avisar que há versão nova)
+        id: notas
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Notas: linhas "- ..." da mensagem da tag anotada (git tag -a v0.7.0 -m "- Novo visual" ...), até 4.
+          # Notas: linhas "- ..." da mensagem da tag anotada (git tag -a v0.7.0 -m "- Novo visual" ...), até 6.
           git fetch --depth=1 origin "+refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME" 2>/dev/null || true
-          NOTAS=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed -n 's/^[[:space:]]*-[[:space:]]*//p' | head -4)
+          NOTAS=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed -n 's/^[[:space:]]*-[[:space:]]*//p' | head -6)
+          # Release criada pela tela do GitHub (tag simples, sem notas): usa os itens da seção "## Novidades" do texto dela.
+          CORPO=$(gh release view "$GITHUB_REF_NAME" --repo "$REPO" --json body --jq .body 2>/dev/null || true)
+          if [ -z "$NOTAS" ] && [ -n "$CORPO" ]; then
+            NOTAS=$(printf '%s\n' "$CORPO" | tr -d '\r' | awk '/^## /{dentro=($0 ~ /^## Novidades/); next} /^---/{dentro=0} dentro && /^[-*] /{sub(/^[-*] +/, ""); print}' | head -6)
+          fi
+          # Release que já tem texto: não acrescenta a lista automática do GitHub ("What's Changed") no fim.
+          [ -n "$CORPO" ] && echo "gerar=false" >> "$GITHUB_OUTPUT" || echo "gerar=true" >> "$GITHUB_OUTPUT"
           NOTAS="$NOTAS" node -e '
             const tag = process.env.GITHUB_REF_NAME, repo = process.env.REPO;
             const notas = (process.env.NOTAS || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
@@ -153,4 +162,4 @@ jobs:
           files: |
             out/*.apk
             out/versao.json
-          generate_release_notes: true
+          generate_release_notes: ${{ steps.notas.outputs.gerar != 'false' }}

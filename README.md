@@ -38,12 +38,12 @@ Daqui em diante o próprio app avisa quando sai uma versão nova e leva direto a
 
 | | |
 |---|---|
-| **Início** | Linha do tempo das aulas de hoje com a aula atual em destaque, próximas atividades com prazo, média de conclusão e o último aviso dos professores. |
+| **Início** | Linha do tempo das aulas de hoje com a aula atual em destaque, próximas atividades com prazo, média de conclusão e o último aviso dos professores. Quando todas as matérias encerram, mostra o resumo do semestre: média, aprovações, presença e a nota de cada matéria. |
 | **Turmas** | Lista do semestre com a presença de cada turma. Dentro da turma: aulas publicadas com o texto do professor, materiais para **abrir** ou **baixar** (PDF, vídeo, link), tarefas com prazo, notas, frequência e plano de ensino. Matérias que terminam antes das outras continuam na lista, em **Encerradas**. Semestres anteriores ficam disponíveis para consulta. |
 | **Agenda** | Semana com as aulas, os prazos do SIGAA e marcações próprias (provas, trabalhos, lembretes), guardadas só no celular. |
 | **Boletim** | Notas (AV1–AV3, unidades e semestres anteriores com a situação) e frequência por turma, com o mínimo de 75% marcado e o limite estimado de faltas. |
 | **Perfil** | Progresso do curso, MC e IRA, emissão de **declaração de vínculo**, **atestado de frequência** e **comprovante de matrícula** em PDF, e tema escuro. |
-| **Atualizações** | Aviso de nova versão ao abrir o app, com as novidades e o botão para baixar. |
+| **Atualizações** | Aviso de nova versão ao abrir o app, com as novidades e o botão para baixar. Depois de atualizar, o app mostra uma vez o que mudou; a qualquer momento, em Perfil → **Novidades desta versão**. |
 
 Também: login com a opção **Salvar senha neste celular** (desligada por padrão, guardada no cofre do aparelho), tema claro e escuro, animações discretas que respeitam a opção **Remover animações** do Android, e um **modo demonstração** com dados fictícios.
 
