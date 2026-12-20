@@ -24,8 +24,8 @@ import Perfil, { ResultadoBusca } from './src/screens/Perfil';
 import Agenda from './src/screens/Agenda';
 import { Botao } from './src/components/ui';
 import { SeletorSemestre } from './src/components/SeletorSemestre';
-import { AvisoAtualizacao } from './src/components/AvisoAtualizacao';
-import { adiarAtualizacao, Atualizacao, compararVersoes, INTERVALO_VERIFICACAO_MS, ultimaVersao, verificarAtualizacao, VERSAO_APP } from './src/data/atualizacao';
+import { AvisoAtualizacao, NovidadesVersao } from './src/components/AvisoAtualizacao';
+import { adiarAtualizacao, Atualizacao, compararVersoes, INTERVALO_VERIFICACAO_MS, marcarNovidadesVistas, notasDaVersao, novidadesNaoVistas, ultimaVersao, verificarAtualizacao, VERSAO_APP } from './src/data/atualizacao';
 import { Entrada, Toque, useEscalaAtiva } from './src/components/anim';
 
 type Aba = 'home' | 'turmas' | 'agenda' | 'boletim' | 'tarefas' | 'perfil';
@@ -43,7 +43,10 @@ const ABAS: { id: Aba; label: string; Icon: typeof IconeInicio }[] = [
  */
 function useAtualizacao() {
   const [nova, setNova] = useState<Atualizacao | null>(null);
+  /** Novidades desta versão: uma vez depois de atualizar, ou pelo Perfil. */
+  const [novidades, setNovidades] = useState<string[] | null>(null);
   const ultima = useRef(0);
+  useEffect(() => { novidadesNaoVistas().then((n) => { if (n) setNovidades(n); }).catch(() => {}); }, []);
   useEffect(() => {
     const checar = () => {
       if (Date.now() - ultima.current < INTERVALO_VERIFICACAO_MS) return;
@@ -63,7 +66,15 @@ function useAtualizacao() {
     if (compararVersoes(u.versao, VERSAO_APP) > 0) { setNova(u); return 'nova'; }
     return 'atual';
   };
-  return { nova, baixar, adiar, procurar };
+  const fecharNovidades = () => { setNovidades(null); marcarNovidadesVistas(); };
+  /** "Novidades desta versão" no Perfil. false: não deu para buscar (sem internet ou versão sem notas). */
+  const verNovidades = async () => {
+    const n = await notasDaVersao(VERSAO_APP);
+    if (!n?.length) return false;
+    setNovidades(n);
+    return true;
+  };
+  return { nova, baixar, adiar, procurar, novidades, fecharNovidades, verNovidades };
 }
 
 function Shell() {
@@ -185,7 +196,11 @@ function Shell() {
     return () => sub.remove();
   }, [logado, aba, turmaId]);
 
-  const aviso_ = <AvisoAtualizacao atualizacao={atualizacao.nova} onBaixar={atualizacao.baixar} onAdiar={atualizacao.adiar} />;
+  // o aviso de versão nova tem prioridade; as novidades da versão atual esperam ele fechar
+  const aviso_ = <>
+    <AvisoAtualizacao atualizacao={atualizacao.nova} onBaixar={atualizacao.baixar} onAdiar={atualizacao.adiar} />
+    <NovidadesVersao notas={atualizacao.nova ? null : atualizacao.novidades} onFechar={atualizacao.fecharNovidades} />
+  </>;
   if (!logado) return <><Login aoEntrar={aoEntrar} />{aviso_}</>;
   if (erro) return (
     <View style={s.center}>
@@ -215,7 +230,7 @@ function Shell() {
         )}
         {/* a key muda a cada troca de tela: a tela nova entra com animação */}
         <Entrada key={`${aba}|${turmaId ?? ''}|${semestre ?? ''}`} deslocamento={16}>
-        {aba === 'home' && <Home dados={dados} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
+        {aba === 'home' && <Home dados={dados} detalhes={detalhes} verBoletim={() => ir('boletim')} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
         {aba === 'turmas' && (turmaId
           ? <DetalheTurma turmas={turmasSem} tarefas={semestre ? [] : dados.tarefas} id={turmaId} detalhes={detalhesSem}
               erroDetalhes={semestre ? erroDetSem[semestre] : erroDet} secaoInicial={secaoTurma} voltar={() => setTurmaId(null)} />
@@ -224,7 +239,7 @@ function Shell() {
         {aba === 'agenda' && <Agenda dados={dados} />}
         {aba === 'boletim' && <Boletim dados={dados} detalhes={detalhes} erro={erroDet} abrirTurma={abrirTurma} />}
         {aba === 'tarefas' && <Tarefas dados={dados} voltar={() => ir('home')} abrirTurma={(id) => abrirTurma(id)} />}
-        {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} procurarAtualizacao={atualizacao.procurar} />}
+        {aba === 'perfil' && <Perfil dados={dados} aoSair={deslogar} procurarAtualizacao={atualizacao.procurar} verNovidades={atualizacao.verNovidades} />}
         </Entrada>
       </ScrollView>
       <SeletorSemestre visivel={seletor} semestres={semestres} selecionado={semMostrado} carregando={carregandoSem} erro={erroSem}
