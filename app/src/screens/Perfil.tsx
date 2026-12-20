@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import { Grupo, Iniciais, Linha, Numero, Rotulo, Secao, Titulo } from '../components/ui';
 import { BarraAnimada } from '../components/anim';
-import { IconeAtualizar, IconeLua, IconeSair } from '../components/Icons';
+import { IconeAtualizar, IconeCheck, IconeLua, IconeSair } from '../components/Icons';
 import { Documentos } from '../components/PerfilExtras';
 import { VERSAO_APP } from '../data/atualizacao';
 import { Dados } from '../data/types';
@@ -11,11 +11,18 @@ import { frase } from './Boletim';
 import { media } from './Home';
 
 export type ResultadoBusca = 'atual' | 'nova' | 'erro';
-type Props = { dados: Dados; aoSair: () => void; procurarAtualizacao: () => Promise<ResultadoBusca> };
+type Props = { dados: Dados; aoSair: () => void; procurarAtualizacao: () => Promise<ResultadoBusca>; verNovidades: () => Promise<boolean> };
 
 const MSG: Record<ResultadoBusca, string> = { atual: 'Você está na versão mais recente.', nova: 'Há uma versão nova.', erro: 'Não deu para verificar agora. Confira a internet.' };
 
-export default function Perfil({ dados, aoSair, procurarAtualizacao }: Props) {
+export default function Perfil({ dados, aoSair, procurarAtualizacao, verNovidades }: Props) {
+  const [abrindoNotas, setAbrindoNotas] = useState(false);
+  const [semNotas, setSemNotas] = useState(false);
+  const novidades = async () => {
+    if (abrindoNotas) return;
+    setAbrindoNotas(true); setSemNotas(false);
+    try { setSemNotas(!(await verNovidades())); } finally { setAbrindoNotas(false); }
+  };
   const a = dados.aluno;
   const { escuro, alternar } = useTema();
   const [buscando, setBuscando] = useState(false);
@@ -72,6 +79,14 @@ export default function Perfil({ dados, aoSair, procurarAtualizacao }: Props) {
               <Rotulo>{busca ? MSG[busca] : 'Procurar atualização'}</Rotulo>
             </View>
             {buscando && <ActivityIndicator color={colors.primaryInk} />}
+          </Linha>
+          <Linha onPress={novidades} rotuloA11y={`Novidades da versão ${VERSAO_APP}`} disabled={abrindoNotas}>
+            <IconeCheck color={colors.muted} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={s.item}>Novidades desta versão</Text>
+              <Rotulo>{semNotas ? 'Não deu para carregar agora. Confira a internet.' : 'O que mudou na última atualização'}</Rotulo>
+            </View>
+            {abrindoNotas && <ActivityIndicator color={colors.primaryInk} />}
           </Linha>
           <Linha onPress={aoSair} rotuloA11y="Sair da conta">
             <IconeSair color={colors.danger} />
