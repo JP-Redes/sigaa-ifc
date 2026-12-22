@@ -72,7 +72,7 @@ const semEscapes = (css: string) => css
   .replace(/\\([\s\S])/g, '$1').replace(/\\/g, '');
 const semRecursos = (css: string) => semEscapes(css)
   .replace(/@import[^;]*;?/gi, '')
-  .replace(/url\s*\([^)]*\)/gi, 'none')
+  .replace(/url\s*\([^)]*(?:\)|$)/gi, 'none') // sem o ")" o navegador fecha sozinho no fim do atributo
   // image-set("a.png" 1x) e src("a.png") carregam imagem sem url(): viram uma função inválida, que o navegador ignora
   .replace(/(?:-webkit-)?image-set\s*\(/gi, 'x-(').replace(/\bsrc\s*\(/gi, 'x-(')
   .replace(/expression\s*\(/gi, '(');
