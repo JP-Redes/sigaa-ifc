@@ -17,3 +17,14 @@ const latin1 = new TextDecoder('windows-1252');
 export function decodificar(buf: Buffer | Uint8Array): string {
   try { return utf8.decode(buf); } catch { return latin1.decode(buf); }
 }
+
+/**
+ * Endereço para onde o cliente pode ir: só o SIGAA configurado; null para qualquer outro host ou porta.
+ * O SIGAA fica atrás de um proxy e às vezes redireciona para http:// no mesmo host: seguimos por https, para
+ * cookies e senha nunca saírem sem criptografia.
+ */
+export function urlDoSigaa(url: string, base = BASE): string | null {
+  const u = new URL(url), b = new URL(base);
+  if (u.protocol === 'http:' && b.protocol === 'https:') u.protocol = 'https:';
+  return u.origin === b.origin ? u.toString() : null;
+}
