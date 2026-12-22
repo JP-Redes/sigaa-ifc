@@ -97,6 +97,21 @@ test('portal: aluno, turmas, avisos, atividades e notas coladas', () => {
   assert.deepEqual(d.tarefas.map((t) => [t.tipo, t.prazo]), [['Tarefa', '30/11 23:59'], ['Avaliação', '01/12'], ['Avaliação', '03/12']]);
 });
 
+test('portal: sem a tabela do semestre atual no relatório, as notas do semestre passado não são coladas', () => {
+  const soAnterior = [{ semestre: '2026.1', disciplinas: [{ codigo: 'RCC1721', nome: 'Cabeamento Estruturado', u1: '3,0', u2: '2,0', rec: '', resultado: '2,5', faltas: '20', situacao: 'REPROVADO' }] }];
+  assert.equal(parsePortal(portal, soAnterior).turmas[0].notas, undefined);
+  const semRotulo = [{ ...soAnterior[0], semestre: '[período 1]' }];
+  assert.equal(parsePortal(portal, semRotulo).turmas[0].notas?.u1, '3,0', 'tabela sem semestre conhecido: vale a primeira');
+});
+
+test('portal: turma sem horário (TCC, EAD) está em andamento, não encerrada', () => {
+  const html = `<body>Semestre atual: 2026.2<table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('f'),{'a':'b'},'')">TCC</a></td><td class="info">EAD</td><td class="info"><center></center></td><td></td></tr></table></body>`;
+  const d = parsePortal(html);
+  assert.deepEqual(d.turmas.map((t) => [t.id, t.dias, t.codigo, t.local]), [['tcc', '', '', 'EAD']]);
+  const lista = parseTurmasAnteriores('<table class="listagem"><tr><td class="periodo">2026.2</td></tr><tr><td>X1 - TCC</td><td>01</td><td>60h</td><td></td><td></td></tr></table>');
+  assert.deepEqual(turmasEncerradas(d.turmas, lista, '2026.2'), []);
+});
+
 test('frequência da turma virtual (texto real do portal)', () => {
   const html = `<body>Aulas (Ministradas/Total): 76 / 72 <div>106%</div>
   <table><tr><td>Data</td><td>Situação</td></tr>
