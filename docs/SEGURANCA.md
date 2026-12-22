@@ -36,7 +36,8 @@
 - Token no cofre do aparelho (`SecureStore`, só com aparelho desbloqueado, sem backup). O campo de senha é limpo após o login.
 - **"Salvar senha neste celular"** (desligado por padrão): se o aluno ligar, usuário e senha vão para o mesmo cofre (Android Keystore / Keychain, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, sem backup) e nunca saem do aparelho. Só é gravada depois de o SIGAA aceitar a senha; desligar a chave apaga na hora. Sair da conta não apaga (é para entrar de novo sem digitar). Risco aceito: quem desbloquear o celular pode entrar no app.
 - A URL da API só é aceita com `https://` (HTTP só em desenvolvimento). Timeout nas chamadas, mensagens de erro do servidor limitadas.
-- Links externos só abrem se forem `http(s)`. Arquivos baixados ficam no cache com prefixo próprio e são apagados no logout e após 1 h.
+- Links externos só abrem se forem `http(s)`. Arquivos baixados e documentos gerados (inclusive o comprovante) ficam no cache com prefixo próprio e são apagados no logout e após 1 h.
+- Sessão encerrada (logout ou expirada, em qualquer tela): o app volta ao login e apaga da memória os dados da conta; resposta atrasada da sessão anterior é ignorada.
 - Cópia dos últimos dados (para o app abrir na hora) fica na pasta privada do app, é apagada no logout e ignorada se outro usuário entrar no aparelho.
 - APK assinado com a chave do projeto (secrets do GitHub), nunca com a chave de debug pública do Expo: o workflow confere a assinatura antes de publicar. Veja [`APK.md`](APK.md).
 - Android: backup automático desligado.

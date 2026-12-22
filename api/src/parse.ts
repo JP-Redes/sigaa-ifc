@@ -51,6 +51,7 @@ function idUnico(base: string, usados: Set<string>): string {
 
 /**
  * Linhas de turma do portal: <tr> com <td class="descricao"> (nome no <a>) e um código de horário em outra célula.
+ * Turma sem horário (TCC, EAD) também conta, se tiver o link de abrir e as duas células td.info (local e horário).
  * Os ids saem daqui tanto para montar as turmas quanto para achar o link certo ao abrir uma delas.
  */
 export function turmasDoPortal($: cheerio.CheerioAPI) {
@@ -61,7 +62,11 @@ export function turmasDoPortal($: cheerio.CheerioAPI) {
     if (!desc) return [];
     const link = $(desc).find('a').first();
     const nome = limpa(link.text());
-    const i = tds.findIndex((td) => td !== desc && HORARIO.test($(td).text()));
+    let i = tds.findIndex((td) => td !== desc && HORARIO.test($(td).text()));
+    if (i < 0 && /jsfcljs/.test(link.attr('onclick') ?? '')) {
+      const info = tds.filter((td) => $(td).hasClass('info'));
+      if (info.length >= 2) i = tds.indexOf(info[1]);
+    }
     if (!nome || i < 1) return [];
     return [{ id: idUnico(slug(nome), usados), nome, link, tds, i }];
   });
@@ -130,7 +135,7 @@ export function parsePortal(html: string, historico: Periodo[] = []): Dados {
   const chaves = new Map<string, Turma>();
   for (const { id, nome: nomeTurma, tds, i } of turmasDoPortal($)) {
     const horarioTxt = limpa($(tds[i]).text());
-    const codigos = horarioTxt.match(new RegExp(HORARIO, 'g'))!;
+    const codigos = horarioTxt.match(new RegExp(HORARIO, 'g')) ?? [];
     const periodo = horarioTxt.match(/\((\d{2}\/\d{2})\/\d{4}\s*-\s*(\d{2}\/\d{2})\/\d{4}\)/);
     const { dias, diaSemana } = parseHorario(codigos);
     const t: Turma = {
@@ -152,7 +157,11 @@ export function parsePortal(html: string, historico: Periodo[] = []): Dados {
   });
 
   // --- notas do semestre atual, coladas nas turmas ---
-  const atual = historico[0]?.disciplinas ?? [];
+  // No começo do semestre o relatório pode ainda não ter a tabela dele: a primeira seria a do semestre passado.
+  const primeira = historico[0];
+  const doAtual = historico.find((p) => p.semestre === aluno.semestre)
+    ?? (aluno.semestre && primeira && ultimoSemestre(primeira.semestre) ? undefined : primeira);
+  const atual = doAtual?.disciplinas ?? [];
   for (const d of atual) {
     const t = chaves.get(chave(d.nome)) ?? turmas.find((x) => chave(x.nome) === chave(d.nome));
     if (t) t.notas = { u1: d.u1, u2: d.u2, rec: d.rec, resultado: d.resultado, faltas: d.faltas, situacao: d.situacao };
@@ -222,18 +231,24 @@ export function parseTurmasAnteriores(html: string, historico: Periodo[] = []): 
     const { dias, diaSemana } = parseHorario(codigos);
     // id estável e legível: nome + semestre ("banco-de-dados-2026-1")
     const id = idUnico(`${slug(nomeBruto)}-${semestre.replace('.', '-')}`, usados);
-    const notas = historico.find((p) => p.semestre === semestre)?.disciplinas
-      // pelo código do componente; o nome só vale quando falta código (duas turmas podem ter o mesmo nome)
-      .find((d) => (componente && d.codigo ? d.codigo.toUpperCase() === componente.toUpperCase() : chave(d.nome) === chave(nomeBruto)));
     const turma: Turma = {
       id, nome: titulo(nomeBruto), codigo: codigos.join(' · '), dias, diaSemana, local: '',
       periodo: periodo ? `${periodo[1]} – ${periodo[2]}` : '', cor: CORES[n++ % CORES.length],
-      ...(notas ? { notas: { u1: notas.u1, u2: notas.u2, rec: notas.rec, resultado: notas.resultado, faltas: notas.faltas, situacao: notas.situacao } } : {}),
     };
     const onclick = $(tr).find('a[title="Acessar Turma Virtual"]').attr('onclick') ?? $(tr).find('a[onclick*="frontEndIdTurma"]').attr('onclick');
     out.push({ semestre, componente, turma, ...(onclick ? { onclick } : {}) });
   });
-  return out;
+  return comNotas(out, historico);
+}
+
+/** Cola nas turmas as notas do histórico, sem alterar a lista recebida (que fica em cache na sessão). */
+export function comNotas(lista: TurmaListada[], historico: Periodo[]): TurmaListada[] {
+  return lista.map((x) => {
+    const d = historico.find((p) => p.semestre === x.semestre)?.disciplinas
+      // pelo código do componente; o nome só vale quando falta código (duas turmas podem ter o mesmo nome)
+      .find((y) => (x.componente && y.codigo ? y.codigo.toUpperCase() === x.componente.toUpperCase() : chave(y.nome) === chave(x.turma.nome)));
+    return d ? { ...x, turma: { ...x.turma, notas: { u1: d.u1, u2: d.u2, rec: d.rec, resultado: d.resultado, faltas: d.faltas, situacao: d.situacao } } } : x;
+  });
 }
 
 /**

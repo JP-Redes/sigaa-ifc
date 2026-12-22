@@ -27,14 +27,14 @@ export default function Boletim({ dados, detalhes, erro, abrirTurma }: Props) {
     <View style={{ gap: 24 }}>
       <Titulo>Boletim</Titulo>
       <Segmentado<Aba> opcoes={[{ id: 'notas', label: 'Notas' }, { id: 'frequencia', label: 'Frequência' }]} valor={aba} onChange={setAba} />
-      {aba === 'notas' ? <Notas dados={dados} detalhes={detalhes} /> : <Presenca dados={dados} detalhes={detalhes} erro={erro} abrirTurma={abrirTurma} />}
+      {aba === 'notas' ? <Notas dados={dados} detalhes={detalhes} erro={erro} /> : <Presenca dados={dados} detalhes={detalhes} erro={erro} abrirTurma={abrirTurma} />}
     </View>
   );
 }
 
 const v = (s?: string) => (s && s.length ? s : '—');
 
-function Notas({ dados, detalhes }: { dados: Dados; detalhes: DetalheTurma[] | null }) {
+function Notas({ dados, detalhes, erro }: Pick<Props, 'dados' | 'detalhes' | 'erro'>) {
   const anteriores = dados.historico.filter((p) => p.semestre !== dados.aluno.semestre);
   return (
     <View style={{ gap: 32 }}>
@@ -65,7 +65,7 @@ function Notas({ dados, detalhes }: { dados: Dados; detalhes: DetalheTurma[] | n
                     <Cel l="AV1" v={v(a?.av1)} /><Cel l="AV2" v={v(a?.av2)} /><Cel l="AV3" v={v(a?.av3)} />
                     <Cel l="Unid. 1" v={v(t.notas?.u1)} /><Cel l="Unid. 2" v={v(t.notas?.u2)} />
                   </View>
-                  {!detalhes && <Rotulo>Buscando AV1–AV3…</Rotulo>}
+                  {!detalhes && <Rotulo>{erro ? 'AV1–AV3 indisponíveis agora. Puxe para atualizar.' : 'Buscando AV1–AV3…'}</Rotulo>}
                   {!!t.notas?.situacao && <Text style={[s.sit, /REPROV/i.test(t.notas.situacao) && { color: colors.danger }]}>{frase(t.notas.situacao)}{t.notas.resultado ? ` · ${t.notas.resultado}` : ''}</Text>}
                 </View>
               </Grupo>

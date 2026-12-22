@@ -41,7 +41,7 @@ Em Settings → Secrets and variables → Actions → aba **Variables**, crie a 
 ## 3. Gerar uma versão
 
 1. Atualize `version` em [`app/app.json`](../app/app.json) (é o número que aparece para o aluno).
-2. Crie e envie a tag. Use tag **anotada**: as linhas que começam com `- ` viram as novidades mostradas no aviso de atualização do app (até 4):
+2. Crie e envie a tag. Use tag **anotada**: as linhas que começam com `- ` viram as novidades mostradas no aviso de atualização do app (até 6):
    ```bash
    git tag -a v0.7.0 -m "Versão 0.7.0" -m "- Visual novo, mais leve" -m "- Aviso quando houver atualização"
    git push origin v0.7.0

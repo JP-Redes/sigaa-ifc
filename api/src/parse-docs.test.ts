@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
 import { mascarar, parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 
+test('comprovante: url( sem fechar também sai do style', () => {
+  assert.doesNotMatch(sanitizarRelatorio('<body><p style="background:url(http://x/y.png">a</p></body>'), /http:/);
+});
+
 test('mascarar: só os 2 últimos dígitos aparecem', () => {
   assert.equal(mascarar('123.456.789-20'), '*********20');
   assert.equal(mascarar('12'), '12');
