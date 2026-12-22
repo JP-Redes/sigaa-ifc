@@ -76,7 +76,7 @@ const senhasRecebidas = new Map<string, number>();
 const ARQUIVO = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(5000, 65)]);
 const TEXTO = 'linha de texto que compacta bem\n'.repeat(300);
 /** Liga situações do SIGAA falso: sessão dele expirada, relatório de notas disponível. */
-const sigaa = { expirado: false, notas: false, manutencao: false, semFrequencia: false, utf8: false };
+const sigaa = { expirado: false, notas: false, manutencao: false, semFrequencia: false, utf8: false, expiradaJsp: false };
 const MATERIAIS = ['ARQLENTO01', 'ARQRAPIDO1', 'ARQGZIP001']
   .map((id) => `<div class="item"><a href="#" onclick="jsfcljs(document.getElementById('formAva'),{'formAva:listaMateriais:0:idMaterial':'x','id':'${id}'},'');">${id}.pdf</a></div>`).join('');
 const TURMAS_ANTERIORES = `<html><body><form id="j_id_jsp_9_2" action="/sigaa/portais/discente/turmas.jsf"><input type="hidden" name="javax.faces.ViewState" value="j_id3"></form>
@@ -96,6 +96,8 @@ before(async () => {
     req.on('end', () => {
       if (req.url?.startsWith('/shared/verFoto')) { res.setHeader('content-type', 'image/png'); res.end(png); return; }
       if (sigaa.manutencao && req.url?.startsWith('/sigaa/portais')) { res.statusCode = 503; res.end('<h1>Sistema em manutenção</h1>'); return; }
+      if (req.url?.startsWith('/sigaa/expirada.jsp')) { res.end("<script>alert('Sua sessão foi expirada.'); document.location.href = '/sigaa?modo=classico';</script>"); return; }
+      if (sigaa.expiradaJsp && req.url?.startsWith('/sigaa/portais')) { res.writeHead(302, { location: '/sigaa/expirada.jsp' }); res.end(); return; }
       if (sigaa.expirado && req.url?.startsWith('/sigaa/portais')) { res.end('<a href="/sigaa/verTelaLogin.do">Entrar no Sistema</a>'); return; }
       if (req.url?.startsWith('/sigaa/portais/discente/discente.jsf')) {
         if (req.method === 'POST') {
@@ -480,6 +482,14 @@ test('API: /arquivo compactado pelo SIGAA chega inteiro (sem o content-length do
   const r = await fetch(`${base}/arquivo?id=ARQGZIP001&turma=redes-de-computadores`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(r.status, 200);
   assert.equal(await r.text(), TEXTO);
+});
+
+test('API: redirecionamento do SIGAA para expirada.jsp vira 401, e não "fora do ar"', async () => {
+  const { statusCode, json } = await app.inject({ method: 'POST', url: '/login', payload: { usuario: 'exp.jsp', senha: 'certa' } });
+  assert.equal(statusCode, 200);
+  const h = { authorization: `Bearer ${json().token}` };
+  sigaa.expiradaJsp = true;
+  try { assert.equal((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode, 401); } finally { sigaa.expiradaJsp = false; }
 });
 
 test('API: sessão do SIGAA expirada durante o /detalhes vira 401, e não turmas vazias em cache', async () => {

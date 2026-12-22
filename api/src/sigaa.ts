@@ -1,7 +1,7 @@
 // Cliente do SIGAA: login com cookies e leitura do portal do discente.
 import * as cheerio from 'cheerio';
 import { turmasDoPortal } from './parse.js';
-import { BASE, decodificar, limpa } from './util.js';
+import { BASE, decodificar, limpa, urlDoSigaa } from './util.js';
 const UA = 'Mozilla/5.0 (compatible; sigaa-ifc-app/0.1)';
 
 export class SigaaError extends Error {
@@ -62,6 +62,8 @@ export class SigaaClient {
    * cada vez (fila da sessão), então um campo só basta; use `comSinal`.
    */
   private sinalDaVez?: AbortSignal;
+  /** Login já confirmado: só então a página de sessão expirada significa isso (antes, contaria como senha errada). */
+  private logado = false;
 
   encerrar() { this.fim.abort(); }
   get encerrado() { return this.fim.signal.aborted; }
@@ -84,9 +86,11 @@ export class SigaaClient {
   }
 
   private async req(path: string, init: RequestInit = {}, depth = 0, tempoMs = TEMPO_REQ): Promise<Response> {
-    const url = path.startsWith('http') ? path : BASE + path;
+    const pedida = path.startsWith('http') ? path : BASE + path;
+    const url = urlDoSigaa(pedida);
     // Só fala com o host configurado: nunca envia cookies/credenciais para outro lugar.
-    if (new URL(url).origin !== new URL(BASE).origin) throw new SigaaError('Redirecionamento para host inesperado');
+    if (!url) throw new SigaaError(`Redirecionamento para host inesperado (${new URL(pedida).origin})`);
+    if (this.logado && new URL(url).pathname.endsWith('/expirada.jsp')) throw new SigaaError('Sessão expirada', 401);
     const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
     const sinais = [AbortSignal.timeout(tempoMs), this.fim.signal, ...(this.sinalDaVez ? [this.sinalDaVez] : [])];
     let res: Response;
@@ -122,6 +126,7 @@ export class SigaaClient {
       // no portal já aberto, "senha" e "inválido" podem ser só texto de um aviso ou de uma tarefa
       if (!MENU_ALUNO.test(html) && /inv[aá]lid/i.test(html) && /senha/i.test(html)) throw new SigaaError('Usuário ou senha inválidos', 401);
       if (!/sair|portais/i.test(html)) throw new SigaaError('Não foi possível confirmar o login no SIGAA');
+      this.logado = true;
     });
   }
 
