@@ -10,7 +10,7 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
-import { carregarDados, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, sair, SessaoExpirada, temApi } from './src/data/api';
+import { carregarDados, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, ouvirExpiracao, sair, SessaoExpirada, temApi } from './src/data/api';
 import { limparCache } from './src/data/arquivos';
 import Login from './src/screens/Login';
 import { Dados, DetalheTurma as DetTurma, Semestres } from './src/data/types';
@@ -105,40 +105,56 @@ function Shell() {
   temDados.current = !!dados;
   temDetalhes.current = !!detalhes;
 
+  /** Muda quando a sessão acaba: resposta que ainda estava a caminho não aparece para quem entrar depois. */
+  const sessao = useRef(0);
+  const mesmaSessao = () => { const minha = sessao.current; return () => minha === sessao.current; };
+  /** Volta ao login sem deixar nada da conta na memória (o próximo a entrar pode ser outro aluno). */
+  const encerrarTela = useCallback(() => {
+    sessao.current++;
+    setDados(null); setDetalhes(null); setErro(null); setErroDet(null); setAviso(null);
+    setAba('home'); setTurmaId(null);
+    setSemestre(null); setSemestres(null); setSeletor(false); setCarregandoSem(false); setErroSem(null); setDetSem({}); setErroDetSem({});
+    setLogado(false);
+  }, []);
+  useEffect(() => ouvirExpiracao(encerrarTela), [encerrarTela]);
+
   /** `novo`: puxar para atualizar (ignora o cache do servidor). Com dados na tela, nada some enquanto atualiza. */
   const carregar = useCallback(async (novo = false) => {
     setErro(null); setErroDet(null); setAviso(null);
     if (!temDados.current) { setDetalhes(null); temDetalhes.current = false; }
-    const expirou = (e: unknown) => { if (e instanceof SessaoExpirada) { setDados(null); setDetalhes(null); setLogado(false); return true; } return false; };
+    const valendo = mesmaSessao();
     try {
-      setDados(await carregarDados(novo));
+      const d = await carregarDados(novo);
+      if (!valendo()) return;
+      setDados(d);
     } catch (e) {
-      if (expirou(e)) return;
+      if (!valendo() || e instanceof SessaoExpirada) return; // quem volta ao login é o encerrarTela
       if (temDados.current) setAviso((e as Error).message); else setErro((e as Error).message);
       return;
     }
-    try { setDetalhes(await carregarDetalhes(novo)); } catch (e) {
-      if (expirou(e)) return;
+    try {
+      const d = await carregarDetalhes(novo);
+      if (valendo()) setDetalhes(d);
+    } catch (e) {
+      if (!valendo() || e instanceof SessaoExpirada) return;
       if (temDetalhes.current) setAviso((e as Error).message); else setErroDet((e as Error).message);
     }
   }, []);
 
-  const expirouSemestre = (e: unknown) => {
-    if (e instanceof SessaoExpirada) { setSeletor(false); setDados(null); setDetalhes(null); setLogado(false); return true; }
-    return false;
-  };
-
   const buscarSemestres = () => {
     setCarregandoSem(true); setErroSem(null);
-    carregarSemestres().then(setSemestres).catch((e: Error) => { if (!expirouSemestre(e)) setErroSem(e.message); }).finally(() => setCarregandoSem(false));
+    const valendo = mesmaSessao();
+    carregarSemestres().then((x) => { if (valendo()) setSemestres(x); }).catch((e: Error) => { if (valendo()) setErroSem(e.message); })
+      .finally(() => { if (valendo()) setCarregandoSem(false); });
   };
   const abrirSeletor = () => { setSeletor(true); if (!semestres && !carregandoSem) buscarSemestres(); };
 
   const buscarDetalhesSemestre = (sem: string, novo = false) => {
     setErroDetSem((e) => { const { [sem]: _, ...resto } = e; return resto; });
+    const valendo = mesmaSessao();
     return carregarDetalhesSemestre(sem, novo)
-      .then((d) => setDetSem((x) => ({ ...x, [sem]: d })))
-      .catch((e: Error) => { if (!expirouSemestre(e)) setErroDetSem((x) => ({ ...x, [sem]: e.message })); });
+      .then((d) => { if (valendo()) setDetSem((x) => ({ ...x, [sem]: d })); })
+      .catch((e: Error) => { if (valendo()) setErroDetSem((x) => ({ ...x, [sem]: e.message })); });
   };
 
   /** Escolher um semestre leva para a aba Turmas já com as turmas dele; o atual volta aos dados do portal. */
@@ -173,9 +189,7 @@ function Shell() {
   const aoEntrar = () => { setLogado(true); carregar(); };
   const deslogar = async () => {
     await sair(); await limparCache(true);
-    setDados(null); setDetalhes(null); setAba('home'); setTurmaId(null);
-    setSemestre(null); setSemestres(null); setDetSem({}); setErroDetSem({});
-    setLogado(false);
+    encerrarTela();
   };
 
   // turmas do Início são sempre do semestre atual
