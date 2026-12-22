@@ -11,7 +11,7 @@ if (BRUTA && !API_URL) console.warn('EXPO_PUBLIC_API_URL ignorada: use https://'
 const KEY = 'sigaa_token';
 const GUARDA: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-export class SessaoExpirada extends Error {}
+export class SessaoExpirada extends Error { constructor() { super('Sessão expirada. Entre novamente.'); } }
 /** Erro já traduzido para o aluno: pode ser mostrado como está. */
 export class ErroApi extends Error {}
 
@@ -26,6 +26,15 @@ const porStatus = (st: number): string => {
 export const temApi = () => !!API_URL;
 export const lerToken = () => SecureStore.getItemAsync(KEY);
 
+let aoExpirar: (() => void) | undefined;
+/** Avisa quando a sessão acaba, venha a recusa de que tela vier (turma, documento, download…). Devolve como parar de ouvir. */
+export const ouvirExpiracao = (fn: () => void) => { aoExpirar = fn; return () => { if (aoExpirar === fn) aoExpirar = undefined; }; };
+/** O servidor recusou `token` (401). Só derruba a sessão atual se for o token dela: a resposta pode ser de uma anterior. */
+export async function expirar(token: string | null): Promise<SessaoExpirada> {
+  if ((await lerToken()) === token) { await SecureStore.deleteItemAsync(KEY); aoExpirar?.(); }
+  return new SessaoExpirada();
+}
+
 export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30_000) {
   const token = await lerToken();
   const ctl = new AbortController();
@@ -36,7 +45,7 @@ export async function chamar(path: string, init: RequestInit = {}, limiteMs = 30
       // content-type só quando há corpo: um POST vazio com "application/json" é recusado pelo servidor
       headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.headers as object) },
     });
-    if (res.status === 401 && path !== '/login') { await SecureStore.deleteItemAsync(KEY); throw new SessaoExpirada(); }
+    if (res.status === 401 && path !== '/login') throw await expirar(token);
     const corpo = await res.json().catch(() => ({}));
     // 503 e 429 com mensagem vêm da própria API ("Servidor ocupado", "login em andamento"); sem mensagem, são do proxy
     const daApi = typeof corpo?.erro === 'string' && (res.status < 500 || res.status === 503);
@@ -69,6 +78,8 @@ export async function lerLocal(): Promise<Local | null> {
   } catch { return null; }
 }
 
+/** Muda ao entrar e ao sair: resposta pedida pela conta anterior não é gravada na cópia local. */
+let conta = 0;
 let gravando: Promise<void> = Promise.resolve();
 /** Uma gravação de cada vez (dados e detalhes chegam quase juntos e usam o mesmo arquivo). */
 function guardarLocal(parte: Pick<Local, 'dados'> | Pick<Local, 'detalhes'>) {
@@ -113,12 +124,14 @@ export async function entrar(usuario: string, senha: string): Promise<void> {
   if (!API_URL) return; // modo demonstração: nada é enviado a lugar nenhum
   const { token } = await chamar('/login', { method: 'POST', body: JSON.stringify({ usuario, senha }) });
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new Error('Resposta inesperada do servidor.');
+  conta++;
   await SecureStore.setItemAsync(KEY, token, GUARDA);
   const dono = usuario.trim().toLowerCase();
   if ((await SecureStore.getItemAsync(DONO)) !== dono) { await apagarLocal(); await SecureStore.setItemAsync(DONO, dono, GUARDA); }
 }
 
 export async function sair(): Promise<void> {
+  conta++;
   if (API_URL) await chamar('/logout', { method: 'POST' }).catch(() => {});
   await SecureStore.deleteItemAsync(KEY);
   await SecureStore.deleteItemAsync(DONO).catch(() => {});
@@ -128,16 +141,18 @@ export async function sair(): Promise<void> {
 /** `novo`: ignora o cache do servidor (puxar para atualizar). */
 export async function carregarDados(novo = false): Promise<Dados> {
   if (!API_URL) return mock;
+  const minha = conta;
   const d = (await chamar(novo ? '/me?novo=1' : '/me')) as Dados;
-  guardarLocal({ dados: d });
+  if (minha === conta) guardarLocal({ dados: d });
   return d;
 }
 
 /** Frequência, AV1..AV3 e andamento por turma (o servidor abre cada turma virtual; pode levar alguns segundos). */
 export async function carregarDetalhes(novo = false): Promise<DetalheTurma[]> {
   if (!API_URL) return mockDetalhes;
+  const minha = conta;
   const d = (await chamar(novo ? '/detalhes?novo=1' : '/detalhes', {}, 100_000)) as DetalheTurma[];
-  guardarLocal({ detalhes: d });
+  if (minha === conta) guardarLocal({ detalhes: d });
   return d;
 }
 
