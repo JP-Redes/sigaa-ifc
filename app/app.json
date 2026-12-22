@@ -2,7 +2,7 @@
   "expo": {
     "name": "SIGAA IFC",
     "slug": "sigaa-ifc",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
