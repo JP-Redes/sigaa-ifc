@@ -20,6 +20,15 @@ jobs:
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        # sem isto o token de escrita do repositório fica no .git/config, ao alcance de qualquer script de dependência
+        with: { persist-credentials: false }
+      - name: Conferir o endereço da API (sem ele o app sai em modo demonstração)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          case "$EXPO_PUBLIC_API_URL" in
+            https://?*) ;;
+            *) echo "::error::Crie a variável API_URL do repositório com o endereço https:// da API (veja docs/APK.md)."; exit 1 ;;
+          esac
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4

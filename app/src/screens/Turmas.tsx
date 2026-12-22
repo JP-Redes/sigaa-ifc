@@ -92,7 +92,8 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
   const [visual, setVisual] = useState<Visual | null>(null);
   const [baixando, setBaixando] = useState<string | null>(null);
   const t = turmas.find((x) => x.id === id);
-  if (!t) return null;
+  // ao atualizar, uma turma que encerrou troca de id: sem isto a tela ficaria em branco
+  if (!t) return <View style={{ gap: 12 }}><Voltar label="Turmas" onPress={voltar} /><Vazio texto="Esta turma mudou de lugar no SIGAA. Volte e abra de novo pela lista." /></View>;
   const tarefas = todasTarefas.filter((x) => x.turmaId === id);
   const det = detalhes?.find((x) => x.turmaId === id);
   const tocar = async (it: ItemTopico, modo: 'abrir' | 'salvar') => {
@@ -160,7 +161,7 @@ export function DetalheTurma({ turmas, tarefas: todasTarefas, id, detalhes, erro
           <Secao titulo="Aulas">
             {!detalhes && !erroDetalhes && <View style={s.carregando}><ActivityIndicator color={colors.primaryInk} /><Rotulo>Buscando as postagens…</Rotulo></View>}
             {!detalhes && !!erroDetalhes && <Vazio texto={erroDetalhes} />}
-            {detalhes && !(det?.topicos?.length) && <Vazio texto="O professor ainda não publicou aulas nesta turma." />}
+            {detalhes && !(det?.topicos?.length) && <Vazio texto={det?.topicos ? 'O professor ainda não publicou aulas nesta turma.' : 'Não deu para abrir esta turma no SIGAA agora. Puxe para atualizar.'} />}
             {(det?.novidades?.length ?? 0) > 0 && (
               <Grupo>
                 {det!.novidades!.slice(0, 4).map((n, i) => (

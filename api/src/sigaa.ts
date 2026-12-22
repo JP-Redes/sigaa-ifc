@@ -44,6 +44,15 @@ export async function lerLimitado(res: Response, max: number): Promise<Buffer> {
 }
 export const texto = async (res: Response) => decodificar(await lerLimitado(res, MAX_HTML));
 
+const foraDoAr = () => new SigaaError('O SIGAA está fora do ar ou em manutenção. Tente de novo em alguns minutos.', 503);
+/** Página do SIGAA. Resposta de erro (queda, manutenção) não pode seguir para os leitores: viraria uma página "vazia". */
+async function pagina(res: Response): Promise<string> {
+  if (!res.ok) { await res.body?.cancel().catch(() => {}); throw foraDoAr(); }
+  return texto(res);
+}
+/** O menu do aluno só aparece com o login feito. */
+const MENU_ALUNO = /Menu Discente|form_menu_discente/i;
+
 export class SigaaClient {
   private jar = new Map<string, string>();
   /** Abortado quando a sessão acaba (logout, expulsa por outro login, expirada): tudo o que ela estava fazendo para. */
@@ -110,7 +119,8 @@ export class SigaaClient {
         method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' },
       });
       const html = await texto(res);
-      if (/inv[aá]lid/i.test(html) && /senha/i.test(html)) throw new SigaaError('Usuário ou senha inválidos', 401);
+      // no portal já aberto, "senha" e "inválido" podem ser só texto de um aviso ou de uma tarefa
+      if (!MENU_ALUNO.test(html) && /inv[aá]lid/i.test(html) && /senha/i.test(html)) throw new SigaaError('Usuário ou senha inválidos', 401);
       if (!/sair|portais/i.test(html)) throw new SigaaError('Não foi possível confirmar o login no SIGAA');
     });
   }
@@ -121,6 +131,7 @@ export class SigaaClient {
     if (/verTelaLogin|Entrar no Sistema/i.test(html) && !/Menu Discente/i.test(html)) {
       throw new SigaaError('Sessão expirada', 401);
     }
+    if (!res.ok || !MENU_ALUNO.test(html)) throw foraDoAr();
     return html;
   }
   /**
@@ -142,7 +153,7 @@ export class SigaaClient {
   }
 
   async notasHtml(portalHtml: string): Promise<string> {
-    return texto(await this.acaoMenu(portalHtml, 'relatorioNotasAluno.gerarRelatorio'));
+    return pagina(await this.acaoMenu(portalHtml, 'relatorioNotasAluno.gerarRelatorio'));
   }
 
   /** "Meus Dados Pessoais" é um link jsfcljs do portal. */
@@ -159,7 +170,7 @@ export class SigaaClient {
    * os campos escondidos mais esse par. Reproduzimos exatamente isso.
    */
   private async submeterJsf(html: string, onclick: string, base: string): Promise<string> {
-    return texto(await this.submeterJsfRaw(html, onclick, base));
+    return pagina(await this.submeterJsfRaw(html, onclick, base));
   }
 
   private async submeterJsfRaw(html: string, onclick: string, base: string, tempoMs = TEMPO_REQ): Promise<Response> {
@@ -188,7 +199,7 @@ export class SigaaClient {
 
   /** "Ver turmas anteriores": todas as turmas do aluno, agrupadas por semestre (link simples do portal). */
   async turmasAnterioresHtml(): Promise<string> {
-    const html = await texto(await this.req(TURMAS_ANTERIORES));
+    const html = await pagina(await this.req(TURMAS_ANTERIORES));
     if (/verTelaLogin|Entrar no Sistema/i.test(html) && !/listagem/i.test(html)) throw new SigaaError('Sessão expirada', 401);
     return html;
   }

@@ -2,6 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { ErroHttp, Limites, Sessoes, Tentativas, Vagas, usuarioPermitido, validarCredenciais } from './seguranca.js';
 
@@ -73,7 +74,10 @@ const pedidos = { abrirTurma: 0, ava: 0, abrirAntiga: 0 };
 /** Senhas que chegaram ao SIGAA falso, por usuário. */
 const senhasRecebidas = new Map<string, number>();
 const ARQUIVO = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(5000, 65)]);
-const MATERIAIS = ['ARQLENTO01', 'ARQRAPIDO1']
+const TEXTO = 'linha de texto que compacta bem\n'.repeat(300);
+/** Liga situações do SIGAA falso: sessão dele expirada, relatório de notas disponível. */
+const sigaa = { expirado: false, notas: false, manutencao: false, semFrequencia: false, utf8: false };
+const MATERIAIS = ['ARQLENTO01', 'ARQRAPIDO1', 'ARQGZIP001']
   .map((id) => `<div class="item"><a href="#" onclick="jsfcljs(document.getElementById('formAva'),{'formAva:listaMateriais:0:idMaterial':'x','id':'${id}'},'');">${id}.pdf</a></div>`).join('');
 const TURMAS_ANTERIORES = `<html><body><form id="j_id_jsp_9_2" action="/sigaa/portais/discente/turmas.jsf"><input type="hidden" name="javax.faces.ViewState" value="j_id3"></form>
 <table class="listagem"><tr><th>Disciplina</th><th>Turma</th><th>CH Total</th><th>Horário</th><th></th></tr>
@@ -91,24 +95,28 @@ before(async () => {
     req.on('data', (c) => { corpo += c; });
     req.on('end', () => {
       if (req.url?.startsWith('/shared/verFoto')) { res.setHeader('content-type', 'image/png'); res.end(png); return; }
+      if (sigaa.manutencao && req.url?.startsWith('/sigaa/portais')) { res.statusCode = 503; res.end('<h1>Sistema em manutenção</h1>'); return; }
+      if (sigaa.expirado && req.url?.startsWith('/sigaa/portais')) { res.end('<a href="/sigaa/verTelaLogin.do">Entrar no Sistema</a>'); return; }
       if (req.url?.startsWith('/sigaa/portais/discente/discente.jsf')) {
         if (req.method === 'POST') {
           if (new URLSearchParams(corpo).get('abrir') === 'redes') {
             pedidos.abrirTurma++;
             res.setHeader('content-type', 'text/html; charset=utf-8');
-            res.end(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${MENU_AVA}<div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3>${MATERIAIS}</div></body></html>`);
+            res.end(`<html><body><form id="formAva" action="/sigaa/ava/index.jsf"></form>${sigaa.semFrequencia ? MENU_AVA.replaceAll('Frequência', 'Outro item') : MENU_AVA}<div><h3>1. Introdução (05/08/2026 - 05/08/2026)</h3>${MATERIAIS}</div></body></html>`);
             return;
           }
           const acao = new URLSearchParams(corpo).get('jscook_action') ?? '';
           if (acao.includes('declaracaoVinculo')) { res.setHeader('content-type', 'application/pdf'); res.end(Buffer.from('%PDF-1.4 fictício')); return; }
           res.setHeader('content-type', 'text/html; charset=iso-8859-1');
-          if (acao.includes('matriculaGraduacao')) {
+          if (acao.includes('relatorioNotasAluno') && sigaa.notas) {
+            res.end('<body>2026.1<table class="tabelaRelatorio"><tr><td>RCC0002</td><td>BANCO DE DADOS</td><td>9,0</td><td>8,0</td><td></td><td>8,5</td><td>2</td><td>APROVADO</td></tr></table></body>');
+          } else if (acao.includes('matriculaGraduacao')) {
             res.end(Buffer.from('<html><head><style>h3{color:red} body{background:url(http://x/y.png)}</style><script>roubar()</script></head><body onload="x()"><div id="conteudo"><h3>Comprovante de Solicitação de Matrícula N° 1</h3><a href="javascript:x()">link</a><img src="/a.png"><table><tr><td>Discente: MARIA SOUZA LIMA</td></tr></table></div></body></html>', 'latin1'));
-          } else res.end(Buffer.from('<div id="painel-erros"><ul><li>Usuário não autorizado a realizar esta operação.</li></ul></div>', 'latin1'));
+          } else res.end(Buffer.from('<div id="painel-erros"><ul><li>Usuário não autorizado a realizar esta operação.</li></ul></div>', sigaa.utf8 ? 'utf8' : 'latin1'));
           return;
         }
         res.setHeader('content-type', 'text/html; charset=iso-8859-1');
-        res.end(`<html><body>Menu Discente Semestre atual: 2026.2<form id="form_turma" action="/sigaa/portais/discente/discente.jsf"></form><table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('form_turma'),{'abrir':'redes'},'');">REDES DE COMPUTADORES</a></td><td>Sala 5</td><td>3N12 (01/08/2026 - 01/12/2026)</td></tr></table><form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';</script></body></html>`);
+        res.end(`<html><body>Menu Discente Semestre atual: 2026.2<form id="form_turma" action="/sigaa/portais/discente/discente.jsf"></form><table><tr><td class="descricao"><a onclick="jsfcljs(document.getElementById('form_turma'),{'abrir':'redes'},'');">REDES DE COMPUTADORES</a></td><td>Sala 5</td><td>3N12 (01/08/2026 - 01/12/2026)</td></tr></table><form action="/sigaa/portais/discente/discente.jsf"><input name="menu:form_menu_discente" value="menu:form_menu_discente"><input type="hidden" name="javax.faces.ViewState" value="j_id1"></form><script>var m='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{declaracaoVinculo.emitirDeclaracao}'; var n='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{matriculaGraduacao.verComprovanteSolicitacoes}'; var o='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{atestadoFrequencia.emitirAtestadoFrequencia}';${sigaa.notas ? "var p='menu_form_menu_discente_j_id_jsp_1_99_menu:A]#{relatorioNotasAluno.gerarRelatorio}';" : ''}</script></body></html>`);
         return;
       }
       if (req.url?.startsWith('/sigaa/portais/discente/turmas.jsf')) {
@@ -121,6 +129,12 @@ before(async () => {
       }
       if (req.url?.startsWith('/sigaa/ava/index.jsf')) {
         const arq = new URLSearchParams(corpo).get('id');
+        if (arq === 'ARQGZIP001') { // servidor que compacta: o content-length é o do gzip
+          const gz = gzipSync(TEXTO);
+          res.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip', 'content-length': gz.length });
+          res.end(gz);
+          return;
+        }
         if (arq?.startsWith('ARQ')) { // material: PDF; o "lento" chega em duas partes, com uma pausa no meio
           res.setHeader('content-type', 'application/pdf');
           res.setHeader('content-length', String(ARQUIVO.length));
@@ -139,7 +153,7 @@ before(async () => {
         const q = new URLSearchParams(corpo);
         const u = q.get('user.login') ?? '';
         senhasRecebidas.set(u, (senhasRecebidas.get(u) ?? 0) + 1);
-        const responder = () => res.end(q.get('user.senha') === 'certa' ? '<a>Sair</a> portais' : 'Usuário e/ou senha inválidos');
+        const responder = () => res.end(q.get('user.senha') === 'certa' ? `<a>Sair</a> portais${u === 'com.aviso' ? ' Menu Discente <a>Alterar senha</a> Nova tarefa: tratar entradas inválidas' : ''}` : 'Usuário e/ou senha inválidos');
         if (u.startsWith('lento')) setTimeout(responder, 1500); else responder();
       } else res.end('ok');
     });
@@ -458,6 +472,84 @@ test('API: /arquivo repassa o material e um aluno baixando não trava o download
   assert.equal(b.headers['content-type'], 'application/pdf');
   assert.match(String(b.headers['content-disposition']), /^attachment/);
   for (const r of await Promise.all([a1, a2])) { assert.equal(r.statusCode, 200); assert.deepEqual(r.rawPayload, ARQUIVO); }
+});
+
+test('API: /arquivo compactado pelo SIGAA chega inteiro (sem o content-length do gzip)', async () => {
+  const { token } = (await login('baixa.gzip', 'certa', '13.0.0.3')).json();
+  const base = await app.listen({ host: '127.0.0.1', port: 0 }); // rede de verdade: o inject não corta pelo content-length
+  const r = await fetch(`${base}/arquivo?id=ARQGZIP001&turma=redes-de-computadores`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), TEXTO);
+});
+
+test('API: sessão do SIGAA expirada durante o /detalhes vira 401, e não turmas vazias em cache', async () => {
+  const { token } = (await login('expira.no.meio', 'certa', '13.0.0.4')).json();
+  const h = { authorization: `Bearer ${token}` };
+  assert.equal((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode, 200);
+  sigaa.expirado = true;
+  try { assert.equal((await app.inject({ method: 'GET', url: '/detalhes', headers: h })).statusCode, 401); } finally { sigaa.expirado = false; }
+});
+
+test('API: histórico que falhou uma vez não deixa as turmas anteriores sem notas pelo resto do cache', async () => {
+  const { token } = (await login('notas.voltam', 'certa', '13.0.0.5')).json();
+  const h = { authorization: `Bearer ${token}` };
+  const nota = async () => (await app.inject({ method: 'GET', url: '/semestres', headers: h })).json().semestres[1].turmas[0].notas?.resultado;
+  assert.equal(await nota(), undefined);
+  sigaa.notas = true;
+  try {
+    const relogio = Date.now;
+    Date.now = () => relogio() + 3 * 60_000; // passa o cache do /me (2 min), não o das turmas (30 min)
+    try { await app.inject({ method: 'GET', url: '/me', headers: h }); } finally { Date.now = relogio; }
+    assert.equal(await nota(), '8,5');
+  } finally { sigaa.notas = false; }
+});
+
+test('API: login certo não vira "senha inválida" por causa de um aviso escrito no portal', async () => {
+  assert.equal((await login('com.aviso', 'certa', '13.0.0.6')).statusCode, 200);
+});
+
+test('API: SIGAA em manutenção vira erro, e não um aluno sem nome e sem turmas', async () => {
+  const { token } = (await login('na.manutencao', 'certa', '13.0.0.7')).json();
+  sigaa.manutencao = true;
+  try {
+    const r = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}` } });
+    assert.equal(r.statusCode, 503);
+    assert.match(r.json().erro, /SIGAA/);
+  } finally { sigaa.manutencao = false; }
+});
+
+test('API: falha numa página da turma não perde o que já foi lido dela', async () => {
+  const { token } = (await login('turma.parcial', 'certa', '13.0.0.8')).json();
+  const h = { authorization: `Bearer ${token}` };
+  sigaa.semFrequencia = true;
+  try {
+    const [d] = (await app.inject({ method: 'GET', url: '/detalhes', headers: h })).json();
+    assert.equal(d.topicos[0].titulo, 'Introdução');
+    assert.equal(d.frequencia, undefined);
+  } finally { sigaa.semFrequencia = false; }
+  // o menu do SIGAA falso não tem "Visualizar Programa": o plano sai mesmo assim
+  const r = await app.inject({ method: 'GET', url: '/turma?id=redes-de-computadores&secoes=plano,programa', headers: h });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().plano.metodologia, 'Aulas práticas');
+  assert.equal(r.json().programa, undefined);
+  assert.equal((await app.inject({ method: 'GET', url: '/turma?id=redes-de-computadores&secoes=programa', headers: h })).statusCode, 502, 'nada lido: erro');
+});
+
+test('API: recusa de documento em página UTF-8 chega com os acentos certos', async () => {
+  const { token } = (await login('doc.utf8', 'certa', '13.0.0.9')).json();
+  sigaa.utf8 = true;
+  try {
+    const r = await app.inject({ method: 'GET', url: '/documento?tipo=frequencia', headers: { authorization: `Bearer ${token}` } });
+    assert.match(r.json().erro, /^Usuário não autorizado/);
+  } finally { sigaa.utf8 = false; }
+});
+
+test('foto: imagem que não deu para reduzir não ocupa o cache', async () => {
+  const { chaveFoto, fotoEmCache, reduzirFoto } = await import('./foto.js');
+  const k = chaveFoto('1', 'naoehimagem');
+  const r = await reduzirFoto(k, Buffer.from('lixo'), 'image/png');
+  assert.equal(r.tipo, 'image/png');
+  assert.equal(fotoEmCache(k), undefined);
 });
 
 test('API: logout cancela o que a sessão ainda tinha na fila', async () => {

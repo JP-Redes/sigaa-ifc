@@ -16,9 +16,9 @@ export function PlanoPrograma({ turmaId }: { turmaId: string }) {
 
   const abrir = (a: Aba) => {
     if (aba === a) { setAba(null); return; }
-    setAba(a);
-    if (extras || carregando) return;
-    setCarregando(true); setErro(null);
+    setAba(a); setErro(null);
+    if (extras?.[a] || carregando) return;
+    setCarregando(true);
     carregarExtras(turmaId).then(setExtras).catch((e: Error) => setErro(e.message)).finally(() => setCarregando(false));
   };
 
@@ -33,6 +33,7 @@ export function PlanoPrograma({ turmaId }: { turmaId: string }) {
       {!aba && <Vazio texto="Escolha o que ver. Cada um é buscado no SIGAA na hora." />}
       {aba && carregando && <ActivityIndicator color={colors.primaryInk} style={{ paddingVertical: 24 }} />}
       {aba && erro && <Vazio texto={erro} />}
+      {aba && !carregando && !erro && extras && !extras[aba] && <Vazio texto="O SIGAA não mostrou esta parte agora. Toque de novo para tentar outra vez." />}
       {aba === 'plano' && p && (
         <>
           {!!p.metodologia && <Bloco titulo="Metodologia" texto={p.metodologia} />}

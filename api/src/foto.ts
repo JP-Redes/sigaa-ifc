@@ -25,15 +25,16 @@ export const fotoEmCache = (k: string) => {
 };
 
 export async function reduzirFoto(k: string, original: Buffer, tipoOriginal: string) {
-  let buf = original, tipo = tipoOriginal;
   const s = await carregar();
   if (s) {
     try {
-      buf = await s(original, { limitInputPixels: 40_000_000 }).rotate().resize(160, 160, { fit: 'cover' }).jpeg({ quality: 72, mozjpeg: true }).toBuffer();
-      tipo = 'image/jpeg';
+      const buf = await s(original, { limitInputPixels: 40_000_000 }).rotate().resize(160, 160, { fit: 'cover' }).jpeg({ quality: 72, mozjpeg: true }).toBuffer();
+      const tipo = 'image/jpeg';
+      cache.set(k, { buf, tipo, at: Date.now() });
+      while (cache.size > MAX) cache.delete(cache.keys().next().value as string);
+      return { buf, tipo };
     } catch { /* imagem inválida: devolve como veio */ }
   }
-  cache.set(k, { buf, tipo, at: Date.now() });
-  while (cache.size > MAX) cache.delete(cache.keys().next().value as string);
-  return { buf, tipo };
+  // Sem miniatura não entra no cache: 400 originais (até 4 MB cada) passariam da memória do contêiner.
+  return { buf: original, tipo: tipoOriginal };
 }

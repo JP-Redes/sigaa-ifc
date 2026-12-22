@@ -2,7 +2,7 @@ import { Linking, Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Sharing from 'expo-sharing';
-import { API_URL, lerToken } from './api';
+import { API_URL, expirar, lerToken } from './api';
 import { ItemTopico } from './types';
 
 const PREFIXO = 'sigaa-';
@@ -18,6 +18,8 @@ export async function limparCache(tudo = false) {
       const criado = Number(nome.slice(PREFIXO.length).split('-')[0]);
       if (tudo || !Number.isFinite(criado) || Date.now() - criado > MAX_IDADE_MS) await FileSystem.deleteAsync(dir + nome, { idempotent: true });
     }
+    // comprovantes gerados pelo expo-print (hoje são movidos para o prefixo; versões antigas do app deixavam aqui)
+    await FileSystem.deleteAsync(`${dir}Print`, { idempotent: true });
   } catch { /* limpeza é só uma precaução */ }
 }
 
@@ -38,7 +40,8 @@ const MIME: Record<string, string> = {
   ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   zip: 'application/zip', txt: 'text/plain', csv: 'text/csv',
 };
-const ext = (nome: string) => (nome.includes('.') ? nome.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '' : '');
+/** Extensão no fim do nome. "1. Introdução" e "Aula 1.2" não têm: o ponto ali é numeração. */
+const ext = (nome: string) => nome.trim().match(/\.([a-z][a-z0-9]{0,4}|7z|3gp)$/i)?.[1].toLowerCase() ?? '';
 const EXT_DO_MIME = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e]));
 
 /**
@@ -68,7 +71,8 @@ export async function baixar(it: ItemTopico, turmaId: string): Promise<Baixado> 
   const r = await FileSystem.downloadAsync(url, destino, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   if (r.status !== 200) {
     await FileSystem.deleteAsync(destino, { idempotent: true }).catch(() => {});
-    throw new Error(r.status === 401 ? 'Sessão expirada. Entre novamente.' : 'Não foi possível baixar o arquivo.');
+    if (r.status === 401) throw await expirar(token);
+    throw new Error('Não foi possível baixar o arquivo.');
   }
   const mime = tipoDe(it.titulo, r.headers);
   // sem extensão no nome, o leitor do celular não sabe o que abrir: acrescenta a do tipo recebido
