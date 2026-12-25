@@ -1,0 +1,8 @@
+{
+  "titulo": "SIGAA fora do ar para manutenção",
+  "texto": "O IFC desligou o datacenter para uma manutenção emergencial na refrigeração. O SIGAA e outros serviços ficam indisponíveis durante a parada.",
+  "previsao": "Após o Natal",
+  "inicio": "2026-12-24T14:30:00-03:00",
+  "fim": "2026-12-28T08:00:00-03:00",
+  "bloquearLogin": true
+}

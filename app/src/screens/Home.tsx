@@ -2,7 +2,8 @@ import { Pressable, Text, View } from 'react-native';
 import { Chip, Grupo, Iniciais, Linha, Numero, PontoPrazo, Prazo, Rotulo, Secao } from '../components/ui';
 import { cascata, Entrada } from '../components/anim';
 import { temAulaNoDia, turnoNoDia } from '../data/agendaLogica';
-import { Dados, DetalheTurma, Turma } from '../data/types';
+import { Dados, DetalheTurma, StatusSigaa, Turma } from '../data/types';
+import { Mural } from '../components/Mural';
 import { colors, fonts, RAIO, tabular, themed } from '../theme';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -16,10 +17,10 @@ export const media = (v: string) => { const n = Number(v.replace(',', '.')); ret
 
 type Props = {
   dados: Dados; detalhes: DetalheTurma[] | null; abrirTurma: (id: string) => void; verTarefas: () => void; verBoletim: () => void;
-  semestre: string; trocarSemestre: () => void;
+  semestre: string; trocarSemestre: () => void; status?: StatusSigaa | null;
 };
 
-export default function Home({ dados, detalhes, abrirTurma, verTarefas, verBoletim, semestre, trocarSemestre }: Props) {
+export default function Home({ dados, detalhes, abrirTurma, verTarefas, verBoletim, semestre, trocarSemestre, status = null }: Props) {
   const hoje = new Date();
   const primeiro = dados.aluno.nome.split(' ').slice(0, 2).map((p) => p[0] + p.slice(1).toLowerCase()).join(' ');
   const aviso = dados.turmas.find((t) => t.aviso);
@@ -45,6 +46,8 @@ export default function Home({ dados, detalhes, abrirTurma, verTarefas, verBolet
           <Iniciais nome={dados.aluno.nome} />
         </View>
       </View>
+
+      <Mural status={status} logado />
 
       <View style={s.mediaLinha}>
         <Numero rotulo="Média de conclusão" valor={media(dados.aluno.mc)} />

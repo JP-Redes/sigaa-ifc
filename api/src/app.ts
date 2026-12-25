@@ -1,14 +1,15 @@
 import Fastify, { FastifyReply } from 'fastify';
 import { Readable, Transform, pipeline } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-import { SigaaClient, SigaaError, lerLimitado } from './sigaa.js';
+import { MSG_FORA, SigaaClient, SigaaError, definirSigaaFora, lerLimitado } from './sigaa.js';
+import { avisosDoArquivo, Vigia, VigiaSigaa } from './status.js';
 import { decodificar } from './util.js';
 import { EmAndamento, ErroHttp, Limites, Sessoes, Tentativas, Vagas, hmac, usuarioPermitido, validarCredenciais } from './seguranca.js';
 import { parseDatasAvaliacoes, parseNoticias, parseParticipantes, parsePlanoEnsino, parseTarefasTurma } from './parse-turma.js';
 import { parseDadosPessoais, parsePrograma, sanitizarRelatorio } from './parse-docs.js';
 import { chaveFoto, fotoEmCache, reduzirFoto } from './foto.js';
 import { comNotas, parseAndamento, parseConteudoTurma, parseFrequencia, parseNotas, parseNotasTurma, parseNovidades, parsePortal, parseProfessores, parseTurmasAnteriores, TurmaListada, turmasEncerradas } from './parse.js';
-import { Dados, DetalheTurma, SecaoTurma, Semestres, Turma, TurmaExtras } from './types.js';
+import { Dados, DetalheTurma, SecaoTurma, Semestres, StatusSigaa, Turma, TurmaExtras } from './types.js';
 
 type Sessao = {
   /** HMAC do usuário: os limites de uso e as vagas de download são por usuário, não por sessão. */
@@ -49,7 +50,20 @@ function pick<T extends object>(o: T, ks: (keyof T)[]): Partial<T> {
   return r;
 }
 
-export async function criarApp() {
+/**
+ * `vigia`: quem diz se o SIGAA está no ar (testes passam um falso; false desliga). Padrão: VigiaSigaa, a menos que
+ * VIGIA_SIGAA=0. `avisos`: arquivo JSON com o aviso do mural (AVISO_ARQUIVO; no Docker, /config/aviso.json).
+ */
+export async function criarApp(opcoes: { vigia?: Vigia | false; avisoArquivo?: string } = {}) {
+  const vigia = opcoes.vigia ?? (process.env.VIGIA_SIGAA === '0' ? false : new VigiaSigaa().iniciar());
+  if (vigia) definirSigaaFora(() => vigia.fora());
+  const avisos = avisosDoArquivo(opcoes.avisoArquivo ?? process.env.AVISO_ARQUIVO);
+  /** Estado para o app: SIGAA fora (vigia) ou aviso ativo com bloquearLogin travam o login. */
+  async function status(): Promise<StatusSigaa> {
+    const e = vigia ? vigia.estado() : { sigaa: 'desconhecido' as const };
+    const lista = await avisos();
+    return { ...e, loginBloqueado: e.sigaa === 'fora' || lista.some((a) => a.bloqueiaLogin), avisos: lista };
+  }
   const sessoes = new Sessoes<Sessao>({
     max: num(process.env.MAX_SESSOES, 300), porUsuario: 3, ociosoMs: 30 * MIN, absolutoMs: 8 * 60 * MIN,
     // Sessão que sai (logout, expulsa por um 4º login, expirada) para tudo o que estava fazendo no SIGAA.
@@ -149,7 +163,19 @@ export async function criarApp() {
 
   app.get('/health', async () => ({ ok: true }));
 
+  // Público (o app consulta antes do login): o SIGAA está no ar? Há aviso de manutenção?
+  app.get('/status', async (_req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return status();
+  });
+
   app.post('/login', async (req, reply) => {
+    // SIGAA fora do ar ou manutenção anunciada: nem tenta (vale também para os apps antigos, que mostram a mensagem)
+    const st = await status();
+    if (st.loginBloqueado) {
+      const aviso = st.avisos.find((a) => a.bloqueiaLogin);
+      return reply.code(503).send({ erro: aviso ? `${aviso.titulo}. ${aviso.previsao ? `Previsão de volta: ${aviso.previsao}.` : 'Tente de novo mais tarde.'}`.slice(0, 200) : MSG_FORA });
+    }
     const cred = validarCredenciais(req.body);
     if (!cred) return reply.code(400).send({ erro: 'Usuário ou senha em formato inválido' });
     if (!usuarioPermitido(cred.usuario, process.env.ALLOWED_USERS)) return reply.code(403).send({ erro: 'Acesso restrito a usuários autorizados' });
@@ -590,6 +616,6 @@ export async function criarApp() {
 
   const limpeza = setInterval(() => { sessoes.varrer(); limites.varrer(); }, MIN);
   limpeza.unref();
-  app.addHook('onClose', async () => clearInterval(limpeza));
+  app.addHook('onClose', async () => { clearInterval(limpeza); if (vigia) vigia.parar(); });
   return app;
 }

@@ -43,6 +43,7 @@ Daqui em diante o próprio app avisa quando sai uma versão nova e leva direto a
 | **Agenda** | Semana com as aulas, os prazos do SIGAA e marcações próprias (provas, trabalhos, lembretes), guardadas só no celular. |
 | **Boletim** | Notas (AV1–AV3, unidades e semestres anteriores com a situação) e frequência por turma, com o mínimo de 75% marcado e o limite estimado de faltas. |
 | **Perfil** | Progresso do curso, MC e IRA, emissão de **declaração de vínculo**, **atestado de frequência** e **comprovante de matrícula** em PDF, e tema escuro. |
+| **Avisos** | Quando o SIGAA cai ou entra em manutenção, um mural no login e no Início avisa desde quando e a previsão de volta. O login fica travado até o SIGAA voltar, e quem já entrou continua vendo os últimos dados salvos. |
 | **Atualizações** | Aviso de nova versão ao abrir o app, com as novidades e o botão para baixar. Depois de atualizar, o app mostra uma vez o que mudou; a qualquer momento, em Perfil → **Novidades desta versão**. |
 
 Também: login com a opção **Salvar senha neste celular** (desligada por padrão, guardada no cofre do aparelho), tema claro e escuro, animações discretas que respeitam a opção **Remover animações** do Android, e um **modo demonstração** com dados fictícios.

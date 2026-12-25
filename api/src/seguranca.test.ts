@@ -70,7 +70,7 @@ const PAGINAS_AVA: Record<string, string> = {
   'Participantes': '<fieldset><legend>Docentes (1)</legend></fieldset><table class="participantes"><tr><td></td><td><strong>PROF FULANO</strong><br>Departamento: CAMPUS SOMBRIO Usuário: fulano</td></tr></table>',
   'Plano de Ensino': '<table><tr><th>Metodologia</th><td>Aulas práticas</td></tr></table>',
 };
-const pedidos = { abrirTurma: 0, ava: 0, abrirAntiga: 0 };
+const pedidos = { abrirTurma: 0, ava: 0, abrirAntiga: 0, total: 0 };
 /** Senhas que chegaram ao SIGAA falso, por usuário. */
 const senhasRecebidas = new Map<string, number>();
 const ARQUIVO = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(5000, 65)]);
@@ -91,6 +91,7 @@ before(async () => {
   // "foto" grande, como as do SIGAA (ruído não comprime bem)
   png = await sharp({ create: { width: 900, height: 900, channels: 3, background: 0, noise: { type: 'gaussian', mean: 128, sigma: 60 } } }).png().toBuffer();
   fake = http.createServer((req, res) => {
+    pedidos.total++;
     let corpo = '';
     req.on('data', (c) => { corpo += c; });
     req.on('end', () => {
@@ -163,6 +164,7 @@ before(async () => {
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
   process.env.SIGAA_BASE = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
   process.env.ALLOWED_USERS = '';
+  process.env.VIGIA_SIGAA = '0'; // o vigia de verdade tem teste próprio (abaixo e em status.test.ts)
   app = await (await import('./app.js')).criarApp();
 });
 after(async () => { await app.close(); fake.close(); });
@@ -578,4 +580,47 @@ test('API: logout cancela o que a sessão ainda tinha na fila', async () => {
   assert.equal((await naFila).statusCode, 401, 'o pedido que estava na fila não roda depois do logout');
   assert.ok(performance.now() - t < 500, 'sem esperar o download terminar');
   await baixando; // o download em andamento é interrompido
+});
+
+test('status: SIGAA fora (vigia) responde no /status e trava o login sem falar com o SIGAA', async () => {
+  const { criarApp } = await import('./app.js');
+  let fora = true;
+  const vigia = { fora: () => fora, parar: () => {}, estado: () => ({ sigaa: (fora ? 'fora' : 'no-ar') as 'fora' | 'no-ar', desde: '2026-12-24T17:30:00.000Z', verificadoEm: '2026-12-25T10:00:00.000Z' }) };
+  const app2 = await criarApp({ vigia });
+  try {
+    const st = await app2.inject({ method: 'GET', url: '/status' });
+    assert.equal(st.statusCode, 200);
+    assert.equal(st.headers['cache-control'], 'no-store');
+    assert.deepEqual(st.json(), { sigaa: 'fora', desde: '2026-12-24T17:30:00.000Z', verificadoEm: '2026-12-25T10:00:00.000Z', loginBloqueado: true, avisos: [] });
+    const antes = pedidos.total;
+    const r = await app2.inject({ method: 'POST', url: '/login', payload: { usuario: 'aluno.teste', senha: 'certa' } });
+    assert.equal(r.statusCode, 503);
+    assert.match(r.json().erro, /fora do ar/);
+    assert.equal(pedidos.total, antes, 'nem chegou ao SIGAA');
+    fora = false;
+    assert.equal((await app2.inject({ method: 'POST', url: '/login', payload: { usuario: 'aluno.teste', senha: 'certa' } })).statusCode, 200, 'voltou: login liberado');
+  } finally { await app2.close(); }
+});
+
+test('status: aviso do arquivo aparece no /status e, com bloquearLogin, trava o login', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const pasta = await mkdtemp(join(tmpdir(), 'aviso-'));
+  const arquivo = join(pasta, 'aviso.json');
+  const { criarApp } = await import('./app.js');
+  const app2 = await criarApp({ vigia: false, avisoArquivo: arquivo });
+  try {
+    assert.deepEqual((await app2.inject({ method: 'GET', url: '/status' })).json().avisos, [], 'sem arquivo: sem aviso');
+    await writeFile(arquivo, JSON.stringify({ titulo: 'Datacenter desligado', texto: 'Manutenção emergencial.', previsao: 'Após o Natal', inicio: '2020-01-01T00:00:00Z', bloquearLogin: true }));
+    const st = (await app2.inject({ method: 'GET', url: '/status' })).json();
+    assert.equal(st.sigaa, 'desconhecido');
+    assert.equal(st.loginBloqueado, true);
+    assert.equal(st.avisos[0].titulo, 'Datacenter desligado');
+    const antes = pedidos.total;
+    const r = await app2.inject({ method: 'POST', url: '/login', payload: { usuario: 'aluno.teste', senha: 'certa' } });
+    assert.equal(r.statusCode, 503);
+    assert.equal(r.json().erro, 'Datacenter desligado. Previsão de volta: Após o Natal.');
+    assert.equal(pedidos.total, antes);
+  } finally { await app2.close(); await rm(pasta, { recursive: true, force: true }); }
 });

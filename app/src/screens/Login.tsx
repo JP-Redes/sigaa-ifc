@@ -5,9 +5,17 @@ import { Entrada, useSacudir } from '../components/anim';
 import { Botao, Rotulo } from '../components/ui';
 import { IconeAlerta, IconeOlho, IconeOlhoFechado } from '../components/Icons';
 import { VERSAO_APP } from '../data/atualizacao';
+import { Mural } from '../components/Mural';
+import { StatusSigaa } from '../data/types';
 import { colors, fonts, RAIO, themed, useTema } from '../theme';
 
-export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
+type Props = { aoEntrar: () => void; status?: StatusSigaa | null; verificarStatus?: () => Promise<void> };
+
+export default function Login({ aoEntrar, status = null, verificarStatus }: Props) {
+  // SIGAA fora do ar ou manutenção com login travado: no lugar do formulário, o mural (nem tenta entrar)
+  const bloqueado = !!status?.loginBloqueado && temApi();
+  const [verificando, setVerificando] = useState(false);
+  const verificar = async () => { setVerificando(true); try { await verificarStatus?.(); } finally { setVerificando(false); } };
   const { escuro } = useTema();
   const [usuario, setUsuario] = useState('');
   const [senha, setSenha] = useState('');
@@ -55,8 +63,16 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
           <Image source={require('../assets/logo-ifc.png')} style={s.logoImg} resizeMode="contain" accessibilityLabel="Logo do IFC" />
         </View>
         <Text style={s.title} accessibilityRole="header">SIGAA IFC</Text>
-        <Text style={s.sub}>Entre com o mesmo usuário e senha do SIGAA.</Text>
+        <Text style={s.sub}>{bloqueado ? 'O login está indisponível no momento.' : 'Entre com o mesmo usuário e senha do SIGAA.'}</Text>
       </Entrada>
+
+      {/* aviso antecipado (manutenção programada) aparece também com o login liberado */}
+      {(bloqueado || !!status?.avisos.length) && <Mural status={status} logado={false} />}
+
+      {bloqueado && (
+        <Botao label="Verificar de novo" secundario carregando={verificando} onPress={verificar} />
+      )}
+      {!bloqueado && (
 
       <Entrada atraso={100} deslocamento={16}>
       <Animated.View style={[s.form, tremor]}>
@@ -64,7 +80,7 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
           <Text style={s.label}>Usuário</Text>
           <TextInput value={usuario} onChangeText={setUsuario} style={s.input} autoCapitalize="none" autoCorrect={false} maxLength={64} spellCheck={false}
             textContentType="username" autoComplete="username" returnKeyType="next" onSubmitEditing={() => senhaRef.current?.focus()}
-            accessibilityLabel="Usuário" placeholder="seu.usuario" placeholderTextColor={colors.muted} />
+            accessibilityLabel="Usuário" />
         </View>
         <View style={{ gap: 6 }}>
           <Text style={s.label}>Senha</Text>
@@ -76,7 +92,6 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
               {mostrar ? <IconeOlhoFechado color={colors.muted} /> : <IconeOlho color={colors.muted} />}
             </Pressable>
           </View>
-          <Rotulo>A senha diferencia maiúsculas de minúsculas.</Rotulo>
         </View>
 
         <Pressable onPress={() => trocarLembrar(!lembrar)} accessibilityRole="switch" accessibilityState={{ checked: lembrar }}
@@ -107,6 +122,7 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
         )}
       </Animated.View>
       </Entrada>
+      )}
       <Rotulo style={{ textAlign: 'center' }}>App não oficial · versão {VERSAO_APP}</Rotulo>
     </ScrollView>
     </KeyboardAvoidingView>

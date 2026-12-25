@@ -44,7 +44,11 @@ export async function lerLimitado(res: Response, max: number): Promise<Buffer> {
 }
 export const texto = async (res: Response) => decodificar(await lerLimitado(res, MAX_HTML));
 
-const foraDoAr = () => new SigaaError('O SIGAA está fora do ar ou em manutenção. Tente de novo em alguns minutos.', 503);
+export const MSG_FORA = 'O SIGAA está fora do ar ou em manutenção. Tente de novo mais tarde.';
+const foraDoAr = () => new SigaaError(MSG_FORA, 503);
+/** Ligado pela API ao vigia do SIGAA (status.ts): com o SIGAA fora, nenhuma ida a ele é tentada. */
+let sigaaFora = () => false;
+export const definirSigaaFora = (fn: () => boolean) => { sigaaFora = fn; };
 /** Página do SIGAA. Resposta de erro (queda, manutenção) não pode seguir para os leitores: viraria uma página "vazia". */
 async function pagina(res: Response): Promise<string> {
   if (!res.ok) { await res.body?.cancel().catch(() => {}); throw foraDoAr(); }
@@ -91,6 +95,7 @@ export class SigaaClient {
     // Só fala com o host configurado: nunca envia cookies/credenciais para outro lugar.
     if (!url) throw new SigaaError(`Redirecionamento para host inesperado (${new URL(pedida).origin})`);
     if (this.logado && new URL(url).pathname.endsWith('/expirada.jsp')) throw new SigaaError('Sessão expirada', 401);
+    if (sigaaFora()) throw foraDoAr();
     const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
     const sinais = [AbortSignal.timeout(tempoMs), this.fim.signal, ...(this.sinalDaVez ? [this.sinalDaVez] : [])];
     let res: Response;
