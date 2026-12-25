@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { limpa } from './util.js';
+import { limpa, carregarHtml } from './util.js';
 import type { DadosPessoais, Programa, SecaoPerfil } from './types.js';
 
 
@@ -22,7 +22,7 @@ export function mascarar(valor: string): string {
 
 /** "Meus Dados Pessoais": tabela de pares "Rótulo:" valor, com linhas de uma célula como títulos de seção. */
 export function parseDadosPessoais(html: string): DadosPessoais {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const tab = $('table.formulario').filter((_, t) => $(t).find('tr').length > 5).first();
   const secoes: SecaoPerfil[] = [];
   let atual: SecaoPerfil = { titulo: 'Dados gerais', campos: [] };
@@ -49,7 +49,7 @@ export function parseDadosPessoais(html: string): DadosPessoais {
 
 /** "Visualizar Programa" (relatório da turma): componente, carga horária, ementa, objetivos, conteúdo. */
 export function parsePrograma(html: string): Programa {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const campo = (re: RegExp) => {
     const th = $('th').filter((_, e) => re.test(limpa($(e).text()))).first();
     const v = comQuebras($, th.next('td'));
@@ -90,7 +90,7 @@ export const CSP_RELATORIO = "default-src 'none'; style-src 'unsafe-inline'";
  * proíbe script e rede, como segunda barreira no visualizador do aparelho.
  */
 export function sanitizarRelatorio(html: string): string {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   // "style" inclui também <style> dentro de <svg>/<math>
   $('style, script, link, iframe, frame, object, embed, form, noscript, base, meta, img, svg, math, video, audio, input, button, select, textarea, template').remove();
   $('*').each((_, e) => {

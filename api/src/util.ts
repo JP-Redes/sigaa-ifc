@@ -1,4 +1,38 @@
 // Funções pequenas usadas por todos os parsers e pelo cliente do SIGAA.
+import * as cheerio from 'cheerio';
+
+/** Erro com status HTTP e mensagem que pode ir para o app. */
+export class SigaaError extends Error {
+  constructor(message: string, public status = 502) { super(message); }
+}
+
+/**
+ * Mais níveis de tag dentro de tag que isso não existe numa página real do SIGAA (elas têm algumas dezenas).
+ * O domutils 3, usado pelo cheerio, é recursivo e quadrático em documentos muito aninhados (alertas Dependabot
+ * #11 a #16, sem correção que o cheerio aceite): 10 mil níveis estouram a pilha e 100 mil travam a API por segundos
+ * a cada busca. Por isso a profundidade é medida antes de qualquer busca ou leitura de texto.
+ */
+export const MAX_PROFUNDIDADE = 500;
+
+type No = { children?: No[] };
+/** Maior profundidade da árvore, sem recursão (a pilha é explícita). */
+export function profundidade(raiz: No): number {
+  let max = 0;
+  const pilha: [No, number][] = [[raiz, 0]];
+  while (pilha.length) {
+    const [no, d] = pilha.pop()!;
+    if (d > max) max = d;
+    if (no.children) for (const f of no.children) pilha.push([f, d + 1]);
+  }
+  return max;
+}
+
+/** cheerio.load que recusa páginas aninhadas demais (ver MAX_PROFUNDIDADE). Use sempre esta, nunca cheerio.load. */
+export function carregarHtml(html: string): cheerio.CheerioAPI {
+  const $ = cheerio.load(html);
+  if (profundidade($.root()[0] as unknown as No) > MAX_PROFUNDIDADE) throw new SigaaError('O SIGAA devolveu uma página em formato inesperado.', 502);
+  return $;
+}
 
 /** Endereço do SIGAA (lido uma vez, ao carregar o módulo). */
 export const BASE = process.env.SIGAA_BASE ?? 'https://sig.ifc.edu.br';

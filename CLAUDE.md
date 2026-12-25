@@ -39,7 +39,7 @@ Não há banco: sessões, caches e limites ficam na memória do processo e somem
 
 - `app.ts`: todas as rotas, dentro de `criarApp()`. `server.ts` só sobe o servidor.
 - `sigaa.ts`: `SigaaClient`, com os cookies de um aluno. O SIGAA é JSF: "clicar" num link significa reenviar o formulário da página com os campos escondidos mais o par do `onclick` (`jsfcljs`), ou `jscook_action` no menu do portal. Por isso toda navegação parte do HTML da página anterior.
-- `parse.ts` (portal, notas, aulas), `parse-turma.ts` (seções da turma), `parse-docs.ts` (documentos): leitores puros, HTML → tipos de `types.ts`, testados com HTML fictício.
+- `parse.ts` (portal, notas, aulas), `parse-turma.ts` (seções da turma), `parse-docs.ts` (documentos): leitores puros, HTML → tipos de `types.ts`, testados com HTML fictício. Carregam o HTML com `carregarHtml` (`util.ts`), nunca `cheerio.load` direto: ele recusa páginas aninhadas demais, que travariam a API pelo `domutils` 3 (alertas Dependabot #11 a #16).
 - `seguranca.ts`: primitivas genéricas (`Sessoes`, `Limites`, `Tentativas`, `Vagas`, `EmAndamento`).
 
 Regras que atravessam os arquivos:

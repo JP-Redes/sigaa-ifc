@@ -1,12 +1,9 @@
 // Cliente do SIGAA: login com cookies e leitura do portal do discente.
-import * as cheerio from 'cheerio';
 import { turmasDoPortal } from './parse.js';
-import { BASE, decodificar, limpa, urlDoSigaa } from './util.js';
+import { BASE, carregarHtml, decodificar, limpa, SigaaError, urlDoSigaa } from './util.js';
 const UA = 'Mozilla/5.0 (compatible; sigaa-ifc-app/0.1)';
 
-export class SigaaError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
-}
+export { SigaaError };
 
 if (process.env.NODE_ENV === 'production' && !BASE.startsWith('https://')) throw new Error('SIGAA_BASE precisa ser https em produção');
 
@@ -152,7 +149,7 @@ export class SigaaClient {
     const re = new RegExp(`menu_form_menu_discente_[A-Za-z0-9_]+_menu:A\\]#\\{\\s*${bean.replace('.', '\\.')}\\s*\\}`);
     const acao = portalHtml.match(re)?.[0];
     if (!acao) throw new SigaaError('Item não encontrado no menu do SIGAA', 404);
-    const $ = cheerio.load(portalHtml);
+    const $ = carregarHtml(portalHtml);
     const form = $('input[name="menu:form_menu_discente"]').first().closest('form');
     if (!form.length) throw new SigaaError('Formulário do menu não encontrado');
     const body = new URLSearchParams();
@@ -168,7 +165,7 @@ export class SigaaClient {
 
   /** "Meus Dados Pessoais" é um link jsfcljs do portal. */
   async dadosPessoaisHtml(portalHtml: string): Promise<string> {
-    const $ = cheerio.load(portalHtml);
+    const $ = carregarHtml(portalHtml);
     const a = $('a').filter((_, e) => limpa($(e).text()) === 'Meus Dados Pessoais').first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError('Link de dados pessoais não encontrado', 404);
@@ -186,7 +183,7 @@ export class SigaaClient {
   private async submeterJsfRaw(html: string, onclick: string, base: string, tempoMs = TEMPO_REQ): Promise<Response> {
     const m = onclick.match(/jsfcljs\(document\.getElementById\('([^']+)'\),\{([^}]*)\}/);
     if (!m) throw new SigaaError('Link do SIGAA em formato inesperado');
-    const $ = cheerio.load(html);
+    const $ = carregarHtml(html);
     const form = $(`form[id="${m[1]}"]`).first();
     if (!form.length) throw new SigaaError('Formulário do link não encontrado');
     const body = new URLSearchParams();
@@ -201,7 +198,7 @@ export class SigaaClient {
    * Acha o link pelo mesmo id do parsePortal: duas turmas com o mesmo nome abrem cada uma a sua.
    */
   async abrirTurma(portalHtml: string, turmaId: string): Promise<string> {
-    const $ = cheerio.load(portalHtml);
+    const $ = carregarHtml(portalHtml);
     const onclick = turmasDoPortal($).find((t) => t.id === turmaId)?.link.attr('onclick');
     if (!onclick) throw new SigaaError(`Turma não encontrada no portal: ${turmaId}`);
     return this.submeterJsf(portalHtml, onclick, '/sigaa/portais/discente/discente.jsf');
@@ -221,7 +218,7 @@ export class SigaaClient {
 
   /** Clica no material da turma (link jsfcljs com o id do arquivo) e devolve a resposta com o arquivo. */
   async baixarArquivo(avaHtml: string, id: string): Promise<Response> {
-    const $ = cheerio.load(avaHtml);
+    const $ = carregarHtml(avaHtml);
     const a = $('a').filter((_, e) => ($(e).attr('onclick') ?? '').includes(`'id':'${id}'`)).first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError('Arquivo não encontrado na turma', 404);
@@ -232,7 +229,7 @@ export class SigaaClient {
 
   /** Clica num item do menu da turma virtual ("Frequência", "Ver Notas", ...). */
   async menuTurma(avaHtml: string, rotulo: string): Promise<string> {
-    const $ = cheerio.load(avaHtml);
+    const $ = carregarHtml(avaHtml);
     const a = $('a').filter((_, e) => limpa($(e).text()) === rotulo).first();
     const onclick = a.attr('onclick');
     if (!onclick) throw new SigaaError(`Item de menu não encontrado: ${rotulo}`);
