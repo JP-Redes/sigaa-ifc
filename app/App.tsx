@@ -10,10 +10,11 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
-import { carregarDados, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, ouvirExpiracao, sair, SessaoExpirada, temApi } from './src/data/api';
+import { carregarDados, carregarStatus, carregarDetalhes, carregarDetalhesSemestre, carregarSemestres, lerLocal, lerToken, ouvirExpiracao, sair, SessaoExpirada, temApi } from './src/data/api';
 import { limparCache } from './src/data/arquivos';
 import Login from './src/screens/Login';
-import { Dados, DetalheTurma as DetTurma, Semestres } from './src/data/types';
+import { Dados, DetalheTurma as DetTurma, Semestres, StatusSigaa } from './src/data/types';
+import { Mural, temMural } from './src/components/Mural';
 import { aplicarTema, colors, fonts, TemaContext, themed } from './src/theme';
 import { IconeAgenda, IconeBoletim, IconeInicio, IconePerfil, IconeTurmas } from './src/components/Icons';
 import Home from './src/screens/Home';
@@ -77,12 +78,44 @@ function useAtualizacao() {
   return { nova, baixar, adiar, procurar, novidades, fecharNovidades, verNovidades };
 }
 
+/**
+ * Estado do SIGAA (GET /status): ao abrir, ao voltar para o app e de tempos em tempos (a cada minuto enquanto ele
+ * estiver fora, para liberar o login sozinho; a cada 10 min no resto). `aoVoltar` roda quando o SIGAA volta.
+ */
+function useStatusSigaa(aoVoltar: () => void) {
+  const [status, setStatus] = useState<StatusSigaa | null>(null);
+  const anterior = useRef<StatusSigaa | null>(null);
+  const voltar = useRef(aoVoltar);
+  voltar.current = aoVoltar;
+  const verificar = useCallback(async () => {
+    const st = await carregarStatus();
+    if (!st) return; // servidor do app sem resposta: mantém o último estado conhecido
+    if (anterior.current?.sigaa === 'fora' && st.sigaa === 'no-ar') voltar.current();
+    anterior.current = st;
+    setStatus(st);
+  }, []);
+  useEffect(() => {
+    verificar();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') verificar(); });
+    return () => sub.remove();
+  }, [verificar]);
+  const fora = !!status && (status.sigaa === 'fora' || status.loginBloqueado);
+  useEffect(() => {
+    const t = setInterval(verificar, fora ? 60_000 : 10 * 60_000);
+    return () => clearInterval(t);
+  }, [verificar, fora]);
+  return { status, verificar };
+}
+
 function Shell() {
   const insets = useSafeAreaInsets();
   const [aba, setAba] = useState<Aba>('home');
   const [turmaId, setTurmaId] = useState<string | null>(null);
   const [secaoTurma, setSecaoTurma] = useState<SecaoTurma>('aulas');
   const atualizacao = useAtualizacao();
+  const recarregar = useRef<() => void>(() => {});
+  const sigaa = useStatusSigaa(() => recarregar.current());
+  const sigaaFora = sigaa.status?.sigaa === 'fora';
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   // Começa no login: ele não depende da API, então aparece de imediato. Se houver token salvo, entra direto.
@@ -211,14 +244,15 @@ function Shell() {
   }, [logado, aba, turmaId]);
 
   // o aviso de versão nova tem prioridade; as novidades da versão atual esperam ele fechar
+  recarregar.current = () => { if (logado) carregar(); };
   const aviso_ = <>
     <AvisoAtualizacao atualizacao={atualizacao.nova} onBaixar={atualizacao.baixar} onAdiar={atualizacao.adiar} />
     <NovidadesVersao notas={atualizacao.nova ? null : atualizacao.novidades} onFechar={atualizacao.fecharNovidades} />
   </>;
-  if (!logado) return <><Login aoEntrar={aoEntrar} />{aviso_}</>;
+  if (!logado) return <><Login aoEntrar={aoEntrar} status={sigaa.status} verificarStatus={sigaa.verificar} />{aviso_}</>;
   if (erro) return (
     <View style={s.center}>
-      <Text style={s.err}>{erro}</Text>
+      {temMural(sigaa.status) ? <View style={{ alignSelf: 'stretch' }}><Mural status={sigaa.status} logado /></View> : <Text style={s.err}>{erro}</Text>}
       <Botao label="Tentar de novo" onPress={() => carregar()} style={{ marginTop: 20, alignSelf: 'center' }} />
       {aviso_}
     </View>
@@ -235,7 +269,8 @@ function Shell() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       <ScrollView ref={rolagem} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} colors={[colors.primary]} tintColor={colors.primaryInk} progressBackgroundColor={colors.bg} />}>
-        {aviso && (
+        {/* com o SIGAA fora, o mural do Início já explica: a faixa de "não deu para atualizar" seria repetida */}
+        {aviso && !sigaaFora && (
           <Entrada>
             <Pressable onPress={() => setAviso(null)} accessibilityRole="button" accessibilityLabel={`${aviso}. Toque para fechar`} style={s.aviso}>
               <Text style={s.avisoText}>Não deu para atualizar agora: {aviso}</Text>
@@ -244,7 +279,7 @@ function Shell() {
         )}
         {/* a key muda a cada troca de tela: a tela nova entra com animação */}
         <Entrada key={`${aba}|${turmaId ?? ''}|${semestre ?? ''}`} deslocamento={16}>
-        {aba === 'home' && <Home dados={dados} detalhes={detalhes} verBoletim={() => ir('boletim')} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} />}
+        {aba === 'home' && <Home dados={dados} detalhes={detalhes} verBoletim={() => ir('boletim')} abrirTurma={abrirTurma} verTarefas={() => ir('tarefas')} semestre={semMostrado} trocarSemestre={abrirSeletor} status={sigaa.status} />}
         {aba === 'turmas' && (turmaId
           ? <DetalheTurma turmas={turmasSem} tarefas={semestre ? [] : dados.tarefas} id={turmaId} detalhes={detalhesSem}
               erroDetalhes={semestre ? erroDetSem[semestre] : erroDet} secaoInicial={secaoTurma} voltar={() => setTurmaId(null)} />

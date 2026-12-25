@@ -111,3 +111,6 @@ export const mockDetalhesAnteriores: import('./types').DetalheTurma[] = mockSeme
   turmaId: t.id, professores: ['PROFESSOR EXEMPLO'],
   topicos: [{ titulo: 'Apresentação da disciplina', inicio: '19/02', fim: '19/02', itens: [{ titulo: 'plano-de-ensino.pdf', tipo: 'arquivo', arquivo: 'A1B2C3D4E5F60009' }] }],
 }));
+
+/** Modo demonstração: SIGAA no ar e sem aviso (troque para ver o mural: sigaa 'fora' e um aviso com bloqueiaLogin). */
+export const mockStatus: import('./types').StatusSigaa = { sigaa: 'no-ar', loginBloqueado: false, avisos: [] };
