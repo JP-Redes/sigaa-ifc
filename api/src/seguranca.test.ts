@@ -625,20 +625,20 @@ test('status: aviso do arquivo aparece no /status e, com bloquearLogin, trava o 
   } finally { await app2.close(); await rm(pasta, { recursive: true, force: true }); }
 });
 
-test('status: o SIGAA voltou depois do início do aviso: o aviso some e o login libera sem apagar o arquivo', async () => {
+test('status: o SIGAA visto no ar depois do início do aviso: o aviso some e o login libera sem apagar o arquivo', async () => {
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
   const pasta = await mkdtemp(join(tmpdir(), 'aviso-'));
   const arquivo = join(pasta, 'aviso.json');
   await writeFile(arquivo, JSON.stringify({ titulo: 'Datacenter desligado', texto: 'Manutenção.', inicio: '2020-01-01T00:00:00Z', bloquearLogin: true }));
-  let voltou: number | undefined, caiu = false;
-  const vigia = { fora: () => caiu, parar: () => {}, voltouEm: () => voltou, estado: () => ({ sigaa: caiu ? 'fora' as const : 'no-ar' as const }) };
+  let noAr: number | undefined, caiu = false;
+  const vigia = { fora: () => caiu, parar: () => {}, noArEm: () => noAr, estado: () => ({ sigaa: caiu ? 'fora' as const : 'no-ar' as const }) };
   const { criarApp } = await import('./app.js');
   const app2 = await criarApp({ vigia, avisoArquivo: arquivo });
   try {
-    assert.equal((await app2.inject({ method: 'GET', url: '/status' })).json().loginBloqueado, true, 'ainda não viu a volta');
-    voltou = Date.now();
+    assert.equal((await app2.inject({ method: 'GET', url: '/status' })).json().loginBloqueado, true, 'ainda não viu o SIGAA no ar');
+    noAr = Date.now();
     const st = (await app2.inject({ method: 'GET', url: '/status' })).json();
     assert.equal(st.loginBloqueado, false);
     assert.deepEqual(st.avisos, []);

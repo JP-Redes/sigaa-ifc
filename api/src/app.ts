@@ -58,10 +58,10 @@ export async function criarApp(opcoes: { vigia?: Vigia | false; avisoArquivo?: s
   const vigia = opcoes.vigia ?? (process.env.VIGIA_SIGAA === '0' ? false : new VigiaSigaa().iniciar());
   if (vigia) definirSigaaFora(() => vigia.fora());
   const avisos = avisosDoArquivo(opcoes.avisoArquivo ?? process.env.AVISO_ARQUIVO);
-  /** Estado para o app: SIGAA fora (vigia) ou aviso ativo com bloquearLogin travam o login. O aviso sai sozinho quando o vigia vê o SIGAA voltar. */
+  /** Estado para o app: SIGAA fora (vigia) ou aviso ativo com bloquearLogin travam o login. O aviso sai sozinho quando o vigia encontra o SIGAA no ar. */
   async function status(): Promise<StatusSigaa> {
     const e = vigia ? vigia.estado() : { sigaa: 'desconhecido' as const };
-    const lista = await avisos(Date.now(), vigia ? vigia.voltouEm?.() : undefined);
+    const lista = await avisos(Date.now(), vigia ? vigia.noArEm?.() : undefined);
     return { ...e, loginBloqueado: e.sigaa === 'fora' || lista.some((a) => a.bloqueiaLogin), avisos: lista };
   }
   const sessoes = new Sessoes<Sessao>({

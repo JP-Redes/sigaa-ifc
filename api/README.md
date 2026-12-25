@@ -59,9 +59,7 @@ Para uma manutenção anunciada, crie `api/aviso/aviso.json` no servidor, a part
 - `titulo`, `texto` e `previsao` aparecem no mural do app (no login e no Início);
 - antes do `inicio` o aviso aparece como manutenção programada; depois do `fim` some sozinho;
 - `bloquearLogin: true` trava o login entre o `inicio` e o `fim`, mesmo que o SIGAA ainda responda;
-- quando o vigia vê o SIGAA voltar depois do `inicio`, o aviso some sozinho e o login libera, sem esperar o `fim` nem apagar o arquivo. Se o SIGAA cair de novo, o app mostra o aviso genérico de SIGAA fora do ar, não o antigo. `"liberarQuandoVoltar": false` desliga isso (o aviso só sai no `fim`).
-
-O vigia só sabe da queda que viu: se a API reiniciar com o SIGAA já de volta, o aviso fica até o `fim` ou até o arquivo ser apagado. Por isso vale pôr um `fim` com folga.
+- o aviso é para o SIGAA parado: na primeira vez que o vigia encontra o SIGAA no ar depois do `inicio` (ou de o arquivo ser salvo, sem `inicio`), o aviso some sozinho e o login libera, sem `fim` nem apagar o arquivo. Vale também depois de a API reiniciar. Se o SIGAA cair de novo, o app mostra o aviso genérico de SIGAA fora do ar, não o antigo. `"liberarQuandoVoltar": false` desliga isso (o aviso só sai no `fim`).
 
 Para tirar o aviso antes, apague o arquivo.
 
