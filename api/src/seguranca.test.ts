@@ -624,3 +624,33 @@ test('status: aviso do arquivo aparece no /status e, com bloquearLogin, trava o 
     assert.equal(pedidos.total, antes);
   } finally { await app2.close(); await rm(pasta, { recursive: true, force: true }); }
 });
+
+test('status: o SIGAA voltou depois do início do aviso: o aviso some e o login libera sem apagar o arquivo', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const pasta = await mkdtemp(join(tmpdir(), 'aviso-'));
+  const arquivo = join(pasta, 'aviso.json');
+  await writeFile(arquivo, JSON.stringify({ titulo: 'Datacenter desligado', texto: 'Manutenção.', inicio: '2020-01-01T00:00:00Z', bloquearLogin: true }));
+  let voltou: number | undefined, caiu = false;
+  const vigia = { fora: () => caiu, parar: () => {}, voltouEm: () => voltou, estado: () => ({ sigaa: caiu ? 'fora' as const : 'no-ar' as const }) };
+  const { criarApp } = await import('./app.js');
+  const app2 = await criarApp({ vigia, avisoArquivo: arquivo });
+  try {
+    assert.equal((await app2.inject({ method: 'GET', url: '/status' })).json().loginBloqueado, true, 'ainda não viu a volta');
+    voltou = Date.now();
+    const st = (await app2.inject({ method: 'GET', url: '/status' })).json();
+    assert.equal(st.loginBloqueado, false);
+    assert.deepEqual(st.avisos, []);
+    assert.equal((await app2.inject({ method: 'POST', url: '/login', payload: { usuario: 'aluno.teste', senha: 'certa' } })).statusCode, 200);
+    // caiu de novo, por outro motivo: o aviso antigo não volta; o app mostra o aviso genérico de SIGAA fora
+    caiu = true;
+    const de_novo = (await app2.inject({ method: 'GET', url: '/status' })).json();
+    assert.equal(de_novo.sigaa, 'fora');
+    assert.equal(de_novo.loginBloqueado, true);
+    assert.deepEqual(de_novo.avisos, [], 'o aviso do datacenter não reaparece');
+    const r = await app2.inject({ method: 'POST', url: '/login', payload: { usuario: 'aluno.teste', senha: 'certa' } });
+    assert.equal(r.statusCode, 503);
+    assert.match(r.json().erro, /fora do ar ou em manutenção/);
+  } finally { await app2.close(); await rm(pasta, { recursive: true, force: true }); }
+});

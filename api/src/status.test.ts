@@ -15,9 +15,11 @@ test('vigia: só marca fora depois de 2 falhas seguidas, desde a primeira, e vol
   t += 60_000; await v.checar();
   assert.equal(v.fora(), true);
   assert.equal(v.estado().desde, new Date(1_060_000).toISOString(), 'fora desde a primeira falha');
+  assert.equal(v.voltouEm(), undefined, 'o primeiro "no ar" depois de ligar não é uma volta');
   ok = true; t += 60_000; await v.checar();
   assert.equal(v.fora(), false);
   assert.equal(v.estado().sigaa, 'no-ar');
+  assert.equal(v.voltouEm(), t, 'voltou da queda');
 });
 
 test('vigia: estado velho (vigia parado) não conta como fora', async () => {
@@ -64,4 +66,17 @@ test('avisos: valida campos, some depois do fim e só bloqueia o login depois do
   assert.equal(depois[0].ativo, true);
   assert.equal(depois[0].bloqueiaLogin, true);
   assert.deepEqual(lerAvisos('{não é json'), []);
+});
+
+test('avisos: somem quando o SIGAA volta depois do início, a menos que liberarQuandoVoltar seja false', () => {
+  const inicio = Date.parse('2026-12-24T14:30:00-03:00');
+  const agora = Date.parse('2026-12-26T10:00:00-03:00');
+  const aviso = { titulo: 'Manutenção', texto: 'x', inicio: '2026-12-24T14:30:00-03:00', bloquearLogin: true };
+  assert.equal(lerAvisos(JSON.stringify(aviso), agora).length, 1, 'sem volta vista: continua');
+  assert.equal(lerAvisos(JSON.stringify(aviso), agora, inicio - 3_600_000).length, 1, 'voltou antes do início (queda anterior): continua');
+  assert.deepEqual(lerAvisos(JSON.stringify(aviso), agora, inicio + 3_600_000), [], 'voltou depois do início: some');
+  assert.equal(lerAvisos(JSON.stringify({ ...aviso, liberarQuandoVoltar: false }), agora, inicio + 3_600_000)[0].bloqueiaLogin, true);
+  const semInicio = JSON.stringify({ titulo: 'Manutenção', texto: 'x', bloquearLogin: true });
+  assert.equal(lerAvisos(semInicio, agora, agora - 1000, agora - 500).length, 1, 'voltou antes de o arquivo ser salvo: continua');
+  assert.deepEqual(lerAvisos(semInicio, agora, agora - 500, agora - 1000), [], 'sem início: conta a partir do arquivo');
 });
