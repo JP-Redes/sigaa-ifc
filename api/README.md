@@ -17,8 +17,9 @@ Node 24 (mínimo 22), Fastify 5, cheerio, TypeScript 7. Faz login no SIGAA, lê 
 | `GET /arquivo?id=…&turma=…` | baixa um material da turma |
 | `POST /logout` | encerra a sessão |
 | `GET /health` | verificação de saúde |
+| `GET /status` | se o SIGAA está no ar (`no-ar`, `fora`, `desconhecido`, desde quando), se o login está travado e os avisos do mural. Público: o app consulta antes do login |
 
-Todas, menos `/login` e `/health`, exigem `Authorization: Bearer <token>`.
+Todas, menos `/login`, `/health` e `/status`, exigem `Authorization: Bearer <token>`.
 
 ## Desenvolvimento
 ```bash
@@ -46,7 +47,20 @@ Pensados para o Wi-Fi do campus, onde todos saem pelo mesmo IP: **não há limit
 | `MAX_LOGINS` | `20` | logins em andamento ao mesmo tempo |
 | `MAX_LOGINS_POR_IP` | `10` | logins em andamento ao mesmo tempo vindos de um mesmo IP |
 | `MAX_DOWNLOADS` | `10` | downloads (materiais e documentos) ao mesmo tempo |
+| `AVISO_ARQUIVO` | (vazio) | arquivo JSON com o aviso do mural; no Docker, `/config/aviso.json` (pasta `api/aviso/`) |
+| `VIGIA_SIGAA` | (ligado) | `0` desliga o vigia que consulta o SIGAA a cada minuto |
 | `TRUST_PROXY` | redes privadas | de quais proxies aceitar `X-Forwarded-For` |
+
+## SIGAA fora do ar e aviso de manutenção
+A API consulta a tela de login do SIGAA a cada minuto. Depois de 2 falhas seguidas, marca o SIGAA como fora: `/status` avisa o app, o login responde 503 na hora e nenhuma rota tenta falar com o SIGAA até ele voltar (o primeiro sucesso libera tudo).
+
+Para uma manutenção anunciada, crie `api/aviso/aviso.json` no servidor, a partir de [`deploy/aviso.example.json`](deploy/aviso.example.json). Vale na hora, sem reiniciar:
+
+- `titulo`, `texto` e `previsao` aparecem no mural do app (no login e no Início);
+- antes do `inicio` o aviso aparece como manutenção programada; depois do `fim` some sozinho;
+- `bloquearLogin: true` trava o login entre o `inicio` e o `fim`, mesmo que o SIGAA ainda responda.
+
+Para tirar o aviso, apague o arquivo.
 
 ## Deploy (Docker + nginx)
 ```bash

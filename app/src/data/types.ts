@@ -17,6 +17,10 @@ export type Aluno = {
 };
 export type Disciplina = { codigo: string; nome: string } & Notas;
 export type Periodo = { semestre: string; disciplinas: Disciplina[] };
+/** Aviso do mural (GET /status). `ativo`: já começou; antes disso é um aviso antecipado. */
+export type AvisoMural = { titulo: string; texto: string; previsao?: string; inicio?: string; fim?: string; ativo: boolean; bloqueiaLogin: boolean };
+/** GET /status: se o SIGAA está no ar e os avisos de manutenção. */
+export type StatusSigaa = { sigaa: 'no-ar' | 'fora' | 'desconhecido'; desde?: string; verificadoEm?: string; loginBloqueado: boolean; avisos: AvisoMural[] };
 export type Dados = {
   aluno: Aluno; turmas: Turma[]; tarefas: Tarefa[]; historico: Periodo[];
   /** Turmas do semestre atual que já encerraram (saíram do portal do SIGAA). APIs antigas não mandam. */

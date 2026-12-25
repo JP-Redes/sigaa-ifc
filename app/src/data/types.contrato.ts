@@ -11,4 +11,5 @@ export const contrato = [
   verificar<Cabe<Api.DetalheTurma, App.DetalheTurma>>(),
   verificar<Cabe<Api.TurmaExtras, App.TurmaExtras>>(),
   verificar<Cabe<Api.Semestres, App.Semestres>>(),
+  verificar<Cabe<Api.StatusSigaa, App.StatusSigaa>>(),
 ];

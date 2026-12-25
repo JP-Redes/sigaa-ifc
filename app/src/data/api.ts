@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Dados, DetalheTurma, Semestres, TurmaExtras } from './types';
-import { mock, mockDetalhes, mockDetalhesAnteriores, mockExtras, mockSemestres } from './mock';
+import { AvisoMural, Dados, DetalheTurma, Semestres, StatusSigaa, TurmaExtras } from './types';
+import { mock, mockDetalhes, mockDetalhesAnteriores, mockExtras, mockSemestres, mockStatus } from './mock';
 
 // Defina em .env: EXPO_PUBLIC_API_URL=https://api.exemplo.com  (sem ela, o app roda em modo demonstração)
 const BRUTA: string | undefined = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
@@ -24,6 +24,28 @@ const porStatus = (st: number): string => {
 };
 
 export const temApi = () => !!API_URL;
+
+const txt = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/**
+ * O SIGAA está no ar? Há aviso de manutenção? (GET /status, público, sem token). null: o servidor do app não respondeu
+ * ou é uma versão antiga da API, sem a rota. A resposta é conferida campo a campo: nada da rede vai cru para a tela.
+ */
+export async function carregarStatus(): Promise<StatusSigaa | null> {
+  if (!API_URL) return mockStatus;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8_000);
+  try {
+    const res = await fetch(`${API_URL}/status`, { signal: ctl.signal });
+    if (!res.ok) return null;
+    const j = (await res.json()) as Record<string, unknown>;
+    const sigaa = j.sigaa === 'fora' || j.sigaa === 'no-ar' ? j.sigaa : 'desconhecido';
+    const avisos: AvisoMural[] = (Array.isArray(j.avisos) ? j.avisos : []).slice(0, 5).flatMap((a: Record<string, unknown>) => {
+      const titulo = txt(a?.titulo, 80), texto = txt(a?.texto, 800);
+      return titulo && texto ? [{ titulo, texto, previsao: txt(a.previsao, 80), inicio: txt(a.inicio, 40), fim: txt(a.fim, 40), ativo: a.ativo !== false, bloqueiaLogin: a.bloqueiaLogin === true }] : [];
+    });
+    return { sigaa, desde: txt(j.desde, 40), verificadoEm: txt(j.verificadoEm, 40), loginBloqueado: j.loginBloqueado === true, avisos };
+  } catch { return null; } finally { clearTimeout(t); }
+}
 export const lerToken = () => SecureStore.getItemAsync(KEY);
 
 let aoExpirar: (() => void) | undefined;
