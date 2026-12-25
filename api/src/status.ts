@@ -11,8 +11,8 @@ export type { AvisoMural, StatusSigaa };
 export type EstadoSigaa = StatusSigaa['sigaa'];
 export type Vigia = {
   estado(): { sigaa: EstadoSigaa; desde?: string; verificadoEm?: string }; fora(): boolean; parar(): void;
-  /** Quando o SIGAA voltou da última queda que o vigia viu (ms), se viu alguma. */
-  voltouEm?(): number | undefined;
+  /** A última vez que o vigia encontrou o SIGAA no ar (ms). */
+  noArEm?(): number | undefined;
 };
 const UA = 'Mozilla/5.0 (compatible; sigaa-ifc-app/0.1)';
 
@@ -36,7 +36,7 @@ export class VigiaSigaa implements Vigia {
   private verificadoEm?: number;
   private falhas = 0;
   private primeiraFalha?: number;
-  private voltou?: number;
+  private noAr?: number;
   private timer?: NodeJS.Timeout;
   private rodando = false;
 
@@ -62,7 +62,7 @@ export class VigiaSigaa implements Vigia {
       this.verificadoEm = t;
       if (ok) {
         this.falhas = 0; this.primeiraFalha = undefined;
-        if (this.sigaa === 'fora') this.voltou = t; // voltou de uma queda (o primeiro "no ar" depois de ligar não conta)
+        this.noAr = t;
         if (this.sigaa !== 'no-ar') { this.sigaa = 'no-ar'; this.desde = t; }
       } else {
         this.primeiraFalha ??= t;
@@ -73,7 +73,7 @@ export class VigiaSigaa implements Vigia {
 
   private recente() { return this.verificadoEm !== undefined && this.agora() - this.verificadoEm < this.intervalo * 5; }
   fora() { return this.sigaa === 'fora' && this.recente(); }
-  voltouEm() { return this.voltou; }
+  noArEm() { return this.noAr; }
   estado() {
     const sigaa: EstadoSigaa = this.recente() ? this.sigaa : 'desconhecido';
     const iso = (n?: number) => (n === undefined ? undefined : new Date(n).toISOString());
@@ -89,12 +89,13 @@ const data = (v: unknown) => { if (typeof v !== 'string') return undefined; cons
  *   { "titulo": "...", "texto": "...", "previsao": "Após o Natal", "inicio": "2026-12-24T14:30:00-03:00",
  *     "fim": "2026-12-28T08:00:00-03:00", "bloquearLogin": true }
  * Sem `inicio`: já vale. Depois do `fim`: some. `bloquearLogin` só vale entre o início e o fim.
- * O SIGAA voltou (`voltouEm`, do vigia) depois do início: o aviso some sozinho e o login libera, sem esperar o `fim`
- * nem alguém apagar o arquivo. `"liberarQuandoVoltar": false` desliga isso (aviso que só sai no `fim`).
+ * O aviso é para o SIGAA parado: na primeira vez que o vigia encontra o SIGAA no ar (`noArEm`) depois do início, o
+ * aviso some e o login libera, sem `fim` nem alguém apagar o arquivo. Se o SIGAA cair de novo depois, vale o aviso
+ * genérico (o motivo pode ser outro). `"liberarQuandoVoltar": false` desliga isso (aviso que só sai no `fim`).
  * Sem `inicio`, conta a partir de `criadoEm` (quando o arquivo foi salvo).
  * JSON inválido ou campo errado: o aviso é ignorado (nunca derruba o /status).
  */
-export function lerAvisos(json: string, agora = Date.now(), voltouEm?: number, criadoEm?: number): AvisoMural[] {
+export function lerAvisos(json: string, agora = Date.now(), noArEm?: number, criadoEm?: number): AvisoMural[] {
   let bruto: unknown;
   try { bruto = JSON.parse(json); } catch { return []; }
   const lista = (Array.isArray(bruto) ? bruto : [bruto]).slice(0, 5);
@@ -107,7 +108,7 @@ export function lerAvisos(json: string, agora = Date.now(), voltouEm?: number, c
     const inicio = data(o.inicio), fim = data(o.fim);
     if (fim !== undefined && agora >= fim) continue;
     const desde = inicio ?? criadoEm;
-    if (o.liberarQuandoVoltar !== false && voltouEm !== undefined && desde !== undefined && voltouEm >= desde) continue;
+    if (o.liberarQuandoVoltar !== false && noArEm !== undefined && desde !== undefined && noArEm >= desde) continue;
     const ativo = inicio === undefined || agora >= inicio;
     out.push({
       titulo, texto, previsao: curto(o.previsao, 80),
@@ -122,13 +123,13 @@ export function lerAvisos(json: string, agora = Date.now(), voltouEm?: number, c
 /** Lê o arquivo de avisos de novo só quando ele muda (editar o arquivo no servidor vale na hora, sem reiniciar). */
 export function avisosDoArquivo(caminho: string | undefined) {
   let cache: { mtime: number; json: string } | undefined;
-  return async (agora = Date.now(), voltouEm?: number): Promise<AvisoMural[]> => {
+  return async (agora = Date.now(), noArEm?: number): Promise<AvisoMural[]> => {
     if (!caminho) return [];
     try {
       const { mtimeMs, size } = await stat(caminho);
       if (size > 64 * 1024) return [];
       if (!cache || cache.mtime !== mtimeMs) cache = { mtime: mtimeMs, json: await readFile(caminho, 'utf8') };
-      return lerAvisos(cache.json, agora, voltouEm, mtimeMs);
+      return lerAvisos(cache.json, agora, noArEm, mtimeMs);
     } catch { cache = undefined; return []; } // sem arquivo: sem aviso
   };
 }
