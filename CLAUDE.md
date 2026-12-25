@@ -70,7 +70,7 @@ Regras que atravessam os arquivos:
 
 Uma tag `v*` dispara `android-apk.yml`, que compila, assina e publica o APK e o `versao.json` na Release; os apps instalados leem esse arquivo para avisar da atualização. Atualize `version` em `app/app.json` e `app/package.json` antes. Use tag anotada: as linhas `- ...` da mensagem viram as novidades mostradas no app. A chave de assinatura não pode mudar, senão o APK não instala por cima. Passo a passo em `docs/APK.md`.
 
-O deploy da API é separado (`docker compose up -d --build` em `api/`). Versões antigas do app continuam em uso, então mudanças na API devem ser compatíveis com elas.
+O deploy da API é separado: `docker compose -p sigaa-api up -d --build` em `api/` (sem o `-p`, o Docker cria uma segunda API com o nome `api`). Versões antigas do app continuam em uso, então mudanças na API devem ser compatíveis com elas.
 
 ## Contribuição
 
