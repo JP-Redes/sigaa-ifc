@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { limpa } from './util.js';
+import { limpa, carregarHtml } from './util.js';
 import type { Docente, Discente, DataAvaliacao, FotoRef, Noticia, Participantes, PlanoEnsino, Referencia, TarefaTurma } from './types.js';
 
 
@@ -56,7 +56,7 @@ function pessoa(info: El) {
 
 /** Página "Participantes": fieldsets "Docentes (N)" e "Discentes (N)", cada um seguido de table.participantes. */
 export function parseParticipantes(html: string): Participantes {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const lista = (re: RegExp) => {
     const leg = $('legend').filter((_, e) => re.test(limpa($(e).text()))).first();
     if (!leg.length) return [] as El[];
@@ -77,7 +77,7 @@ export function parseParticipantes(html: string): Participantes {
 
 /** "Plano de Ensino": metodologia/avaliação/atendimento (th+td), cronograma, avaliações e referências. */
 export function parsePlanoEnsino(html: string): PlanoEnsino {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const campo = (re: RegExp) => {
     const th = $('th').filter((_, e) => re.test(limpa($(e).text()))).first();
     return limpa(th.next('td').text()) || undefined;
@@ -96,15 +96,15 @@ export function parsePlanoEnsino(html: string): PlanoEnsino {
 }
 
 export function parseDatasAvaliacoes(html: string): DataAvaliacao[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   return (tabelas($, ['Data', 'Hora', 'Descrição'])[0]?.linhas ?? []).map((r) => ({ data: r['Data'], hora: r['Hora'], descricao: r['Descrição'] })).filter((r) => r.data);
 }
 export function parseNoticias(html: string): Noticia[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   return (tabelas($, ['Título', 'Data'])[0]?.linhas ?? []).map((r) => ({ titulo: r['Título'], data: r['Data'] })).filter((r) => r.titulo);
 }
 export function parseTarefasTurma(html: string): TarefaTurma[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   return (tabelas($, ['Título', 'Período de Entrega'])[0]?.linhas ?? []).map((r) => ({
     titulo: r['Título'], periodo: r['Período de Entrega'], nota: /^sim/i.test(r['Possui Nota'] ?? ''), envios: Number(r['Envios']) || 0,
   })).filter((r) => r.titulo);

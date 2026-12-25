@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import { parseFoto } from './parse-turma.js';
-import { HOST_SIGAA, limpa } from './util.js';
+import { HOST_SIGAA, limpa, carregarHtml } from './util.js';
 import { Aluno, Andamento, Avaliacoes, Dados, Disciplina, Frequencia, ItemTopico, Novidade, Periodo, Tarefa, Topico, Turma } from './types.js';
 
 const DIAS: Record<string, Turma['diaSemana']> = { '2': 'Seg', '3': 'Ter', '4': 'Qua', '5': 'Qui', '6': 'Sex', '7': 'Sáb' };
@@ -83,7 +83,7 @@ const ultimoSemestre = (txt: string) => txt.match(SEMESTRE_TXT)?.at(-1);
  * outros semestres soltos na página ("Entrada: 2025.1") não deslocam os rótulos.
  */
 export function parseNotas(html: string): Periodo[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const periodos: Periodo[] = [];
   const inicios = [...html.matchAll(/<table\b[^>]*\btabelaRelatorio\b/gi)].map((m) => m.index);
   const antesDa = (i: number) => {
@@ -109,7 +109,7 @@ export function parseNotas(html: string): Periodo[] {
 }
 
 export function parsePortal(html: string, historico: Periodo[] = []): Dados {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const texto = limpa($('body').text());
 
   const aluno: Aluno = {
@@ -210,7 +210,7 @@ export type TurmaListada = { semestre: string; componente: string; turma: Turma;
  * As notas vêm do histórico (relatório de notas), casadas pelo código do componente ou pelo nome.
  */
 export function parseTurmasAnteriores(html: string, historico: Periodo[] = []): TurmaListada[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const out: TurmaListada[] = [];
   const usados = new Set<string>();
   let semestre = '';
@@ -266,7 +266,7 @@ export function turmasEncerradas(portal: Turma[], lista: TurmaListada[], semestr
 
 /** "Mapa de Frequências" da turma virtual. */
 export function parseFrequencia(html: string): Frequencia | null {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const texto = limpa($('body').text());
   const dias: Frequencia['dias'] = [];
   $('tr').each((_, tr) => {
@@ -290,7 +290,7 @@ export function parseFrequencia(html: string): Frequencia | null {
 
 /** "Ver Notas" da turma: colunas AV1 AV2 AV3 Nota | Reposição | Resultado | Faltas | Sit. */
 export function parseNotasTurma(html: string): Avaliacoes | null {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   let out: Avaliacoes | null = null;
   $('tr').each((_, tr) => {
     const tds = $(tr).children('td');
@@ -303,7 +303,7 @@ export function parseNotasTurma(html: string): Avaliacoes | null {
 
 /** Barra lateral da turma virtual: "Aulas (Ministradas/Total): 76 / 72 106%". */
 export function parseAndamento(html: string): Andamento | null {
-  const texto = limpa(cheerio.load(html)('body').text());
+  const texto = limpa(carregarHtml(html)('body').text());
   const m = texto.match(/Aulas \(Ministradas\/Total\):\s*(\d+)\s*\/\s*(\d+)\s*(\d+)%/i);
   return m ? { ministradas: m[1], total: m[2], pct: m[3] } : null;
 }
@@ -439,7 +439,7 @@ function itemDoLink($: cheerio.CheerioAPI, a: No): ItemTopico | undefined {
  * uma vez só, e os links são distribuídos entre os tópicos numa passada só, em ordem de documento.
  */
 export function parseConteudoTurma(html: string): Topico[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const todos = $('*').toArray();
   const textos = textosCurtos(todos);
   const ehCab = new Set<No>();
@@ -501,7 +501,7 @@ export function idArquivo(onclick: string): string | undefined {
 
 /** Página "Participantes": tabela.participantes logo depois da legenda "Docentes (N)", nome em strong > a. */
 export function parseProfessores(html: string): string[] {
-  const $ = cheerio.load(html);
+  const $ = carregarHtml(html);
   const leg = $('legend').filter((_, e) => /^(docentes?|professor(es)?)\s*(\(\d+\))?$/i.test(limpa($(e).text()))).first();
   if (!leg.length) return [];
   const nomes: string[] = [];
@@ -516,7 +516,7 @@ export function parseProfessores(html: string): string[] {
 
 /** Barra lateral "Atividades": "28/10 Novo conteúdo adicionado", "14/10 Novo Tópico de Aula: ...". */
 export function parseNovidades(html: string): Novidade[] {
-  const texto = limpa(cheerio.load(html)('body').text());
+  const texto = limpa(carregarHtml(html)('body').text());
   // Procura o começo e o fim do bloco separadamente (sem uma regex com .+? sobre a página toda, que fica
   // quadrática quando "Atividades" se repete sem um "Avaliações" depois).
   const ini = texto.match(/\bAtividades\s+(?=\d{2}\/\d{2}\s)/);

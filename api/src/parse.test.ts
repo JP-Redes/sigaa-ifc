@@ -263,10 +263,11 @@ test('conteúdo da turma: página enorme (milhares de tópicos e links) é lida 
   assert.ok(b.ms < 5000, `16000 tópicos em ${b.ms.toFixed(0)} ms`);
   assert.equal(b.r.length, 500, 'no máximo 500 tópicos');
   assert.ok(b.r.every((t) => t.itens.length <= 1));
-  // elementos muito aninhados também
-  const fundo = `<html><body>${'<div>'.repeat(3000)}<h3>1. A (01/01/2026)</h3><a href="#">a.pdf</a>${'</div>'.repeat(3000)}</body></html>`;
+  // aninhamento folgado é lido; aninhamento absurdo é recusado na hora (domutils 3 é recursivo e quadrático)
+  const fundo = (n: number) => `<html><body>${'<div>'.repeat(n)}<h3>1. A (01/01/2026)</h3><a href="#">a.pdf</a>${'</div>'.repeat(n)}</body></html>`;
+  assert.deepEqual(parseConteudoTurma(fundo(300)).map((x) => [x.titulo, x.itens.length]), [['A', 1]]);
   const t = performance.now();
-  assert.deepEqual(parseConteudoTurma(fundo).map((x) => [x.titulo, x.itens.length]), [['A', 1]]);
+  assert.throws(() => parseConteudoTurma(fundo(3000)), /formato inesperado/);
   assert.ok(performance.now() - t < 3000);
 });
 
